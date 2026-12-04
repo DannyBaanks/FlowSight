@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -29,7 +30,9 @@ from pathlib import Path
 import tempfile
 from typing import Literal
 
-from mcp.server.mcpserver import MCPServer
+import flowsight_mcp_server as mcp_sdk
+
+_MCP_SERVER_CLASS = mcp_sdk.get_mcp_server_class()
 
 import flowsight as fs
 import flowsight_blocks as fb
@@ -98,7 +101,7 @@ def _invalidate_pipeline_cache_for_path(image_path: str) -> None:
         for k in keys_to_remove:
             del _pipeline_cache[k]
 
-mcp = MCPServer(
+mcp = _MCP_SERVER_CLASS(
     'flowsight',
     instructions=(
         'FlowSight gives text-only agents structured, bounded spatial perception over screenshots, '

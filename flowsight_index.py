@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-"""FlowSight M5-A — Progressive Visual Index with Verifiable Geometry (`flowsight_index.py`).
+﻿#!/usr/bin/env python3
+"""FlowSight M5-A â€” Progressive Visual Index with Verifiable Geometry (`flowsight_index.py`).
 
 Builds an explicit, opt-in, lifecycle-bounded SQLite + FTS5 index over
 screenshots so text-only agents do NOT dump 7+ full screen reports into context:
@@ -22,6 +22,7 @@ Privacy & lifecycle guarantees:
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -178,7 +179,7 @@ def expire_stale(db_path: Path | None = None, *, now: datetime | None = None) ->
     if not path.is_file():
         return 0
     cutoff = _iso_utc(now or _utc_now())
-    with _connect(path) as con:
+    with closing(_connect(path)) as con:
         rows = con.execute('SELECT frame_id FROM frames WHERE expires_utc <= ?', (cutoff,)).fetchall()
         fids = [int(r['frame_id']) for r in rows]
         if not fids:
@@ -204,11 +205,11 @@ def purge_index(
 
     if mode == 'expired':
         removed = expire_stale(path)
-        with _connect(path) as con:
+        with closing(_connect(path)) as con:
             rem = int(con.execute('SELECT COUNT(*) FROM frames').fetchone()[0])
         return {'db_path': str(path), 'mode': mode, 'removed': removed, 'remaining': rem}
 
-    with _connect(path) as con:
+    with closing(_connect(path)) as con:
         if mode == 'all':
             rows = con.execute('SELECT frame_id FROM frames').fetchall()
         elif mode == 'sha256':
@@ -297,7 +298,7 @@ def index_paths(
 
     vf = 'theme,layout,controls,ocr' if use_ocr else 'theme,layout,controls'
 
-    with _connect(target_db) as con:
+    with closing(_connect(target_db)) as con:
         for img_path in files:
             try:
                 sha = _sha256_file(img_path)
@@ -503,7 +504,7 @@ def search_index(
     until_f = (until or '').strip()
     top_k = max(1, min(30, int(limit)))
 
-    with _connect(target_db) as con:
+    with closing(_connect(target_db)) as con:
         total_frames = int(con.execute('SELECT COUNT(*) FROM frames').fetchone()[0])
         where = ['1=1']
         params: list[Any] = []
@@ -650,7 +651,7 @@ def index_stats(db_path: Path | None = None) -> dict[str, Any]:
     if not path.is_file():
         return {'db_path': str(path), 'exists': False, 'frames': 0, 'controls': 0, 'ocr_items': 0, 'db_bytes': 0}
     expire_stale(path)
-    with _connect(path) as con:
+    with closing(_connect(path)) as con:
         frames = int(con.execute('SELECT COUNT(*) FROM frames').fetchone()[0])
         controls = int(con.execute('SELECT COUNT(*) FROM controls').fetchone()[0])
         ocrs = int(con.execute('SELECT COUNT(*) FROM ocr_items').fetchone()[0])
@@ -749,3 +750,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == '__main__':
     raise SystemExit(main())
+

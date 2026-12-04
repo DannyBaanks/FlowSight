@@ -45,6 +45,11 @@ class FilterDeny(ValueError):
     pass
 
 
+# Colon separator of the ffmpeg-style filter grammar. Windows drive letters are
+# excluded (C:/ or C:\) so image paths survive the split on every platform.
+_VF_SPLIT = re.compile(r':(?![\\/])')
+
+
 @dataclass
 class FilterContext:
     """Mutable pipeline carrier (never mutates original image file on disk)."""
@@ -203,8 +208,10 @@ def parse_vf(vf: str) -> list[tuple[str, dict[str, str]]]:
             raise FilterDeny(f'unknown filter {name!r}; available: {sorted(FILTERS)}')
         params: dict[str, str] = {}
         if raw_args:
-            # Supports both key=val:key2=val2 and positional colons (e.g. crop=x:y:w:h or ui_map=48:20)
-            tokens = raw_args.split(':')
+            # Supports both key=val:key2=val2 and positional colons (e.g. crop=x:y:w:h
+            # or ui_map=48:20). A Windows drive letter (C:/ or C:\) is a path, not a
+            # separator, so the split never cuts right before a path separator.
+            tokens = _VF_SPLIT.split(raw_args)
             pos_idx = 0
             for tok in tokens:
                 if '=' in tok:
