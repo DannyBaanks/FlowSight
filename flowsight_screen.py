@@ -566,6 +566,24 @@ def _f_controls(ctx: FilterContext, params: dict[str, str]) -> None:
             distinct_hues = len(np.unique(sub_bh[sub_bh > 0]))
             if bright_frac >= 0.15 and distinct_hues >= 4:
                 image_regions.append([ix, iy, ix + ibw, iy + ibh])
+                # Tight bbox of the actual art: connected components of the raw
+                # saturation mask inside the (possibly over-merged) blob. The
+                # morphological close can fuse the sprite with nearby saturated
+                # UI chrome (e.g. a cyan bottom bar or magenta sidebar), so the
+                # control should track the art itself, not the merged blob.
+                sub_sat = sat_mask[iy:iy + ibh, ix:ix + ibw]
+                n_cc, _cc, stats, _cent = cv2.connectedComponentsWithStats(sub_sat, connectivity=8)
+                if n_cc > 1:
+                    areas = stats[1:, cv2.CC_STAT_AREA]
+                    keep = np.where(areas >= max(64, int(0.02 * int(areas.max()))))[0] + 1
+                    if keep.size:
+                        tx0 = int(stats[keep, cv2.CC_STAT_LEFT].min())
+                        ty0 = int(stats[keep, cv2.CC_STAT_TOP].min())
+                        tx1 = int((stats[keep, cv2.CC_STAT_LEFT] + stats[keep, cv2.CC_STAT_WIDTH]).max())
+                        ty1 = int((stats[keep, cv2.CC_STAT_TOP] + stats[keep, cv2.CC_STAT_HEIGHT]).max())
+                        tx1, ty1 = min(ibw, tx1), min(ibh, ty1)
+                        if tx1 - tx0 >= 40 and ty1 - ty0 >= 24:
+                            ix, iy, ibw, ibh = ix + tx0, iy + ty0, tx1 - tx0, ty1 - ty0
                 sub_rgb = ctx.rgb[iy:iy + ibh:2, ix:ix + ibw:2]
                 med = [int(np.median(sub_rgb[:, :, c])) for c in range(3)]
                 candidates.append({
@@ -1235,57 +1253,195 @@ def _format_control_line(c: dict[str, Any]) -> str:
 
 
 def _detect_graphic_regions_no_text(ctx: FilterContext) -> list[dict]:
-    """Identify large non-text graphic/banner regions (many NO_TEXT controls or high-chroma band with 0 OCR)."""
+    """Identify large non-text graphic/banner regions.
+
+    Two DEMONSTRATED-geometry paths (semantic content stays NOT_DEMONSTRATED):
+      1. Cluster of >=3 NO_TEXT controls in a horizontal band (pixel-art banner/mosaic).
+      2. A single `image-region` control (high-chroma, multi-hue) — catches lone
+         pixel-art banners / icons that path 1 misses (e.g. a lone idea-box sprite).
+    """
     ocr_items = ctx.artifacts.get('ocr', {}).get('items', [])
     controls = ctx.artifacts.get('controls', {}).get('controls', [])
     if not controls:
         return []
 
-    # Cluster NO_TEXT_EVIDENCE controls that sit in a horizontal band (e.g., pixel-art banner/mosaic)
+    regions: list[dict] = []
+
+    # Path 1: cluster NO_TEXT_EVIDENCE controls that sit in a horizontal band
     no_txt = [
         c for c in controls
         if c.get('association') == focr.ASSOC_NONE and c.get('text') is None
     ]
-    if len(no_txt) < 3:
-        return []
+    if len(no_txt) >= 3:
+        no_txt_sorted = sorted(no_txt, key=lambda c: c['global_bbox'][1])
+        clusters: list[list[dict]] = []
+        for c in no_txt_sorted:
+            cy0, cy1 = c['global_bbox'][1], c['global_bbox'][3]
+            if clusters and cy0 <= max(x['global_bbox'][3] for x in clusters[-1]) + 50:
+                clusters[-1].append(c)
+            else:
+                clusters.append([c])
+        for cl in clusters:
+            if len(cl) < 3:
+                continue
+            x0 = min(c['global_bbox'][0] for c in cl)
+            y0 = min(c['global_bbox'][1] for c in cl)
+            x1 = max(c['global_bbox'][2] for c in cl)
+            y1 = max(c['global_bbox'][3] for c in cl)
+            bw, bh = x1 - x0, y1 - y0
+            if bw < 260 or bh < 60:
+                continue
+            # Count OCR items strictly inside this region
+            inside_ocr = 0
+            for it in ocr_items:
+                ob = it['bbox']
+                ocx = (ob[0] + ob[2]) * 0.5
+                ocy = (ob[1] + ob[3]) * 0.5
+                if x0 <= ocx <= x1 and y0 <= ocy <= y1:
+                    inside_ocr += 1
+            if inside_ocr <= 1:
+                regions.append({
+                    'bbox': [x0, y0, x1, y1],
+                    'size': [bw, bh],
+                    'no_text_controls': len(cl),
+                    'ocr_items': inside_ocr,
+                    'source': 'no_text_cluster',
+                })
 
-    # Group NO_TEXT controls by vertical proximity (gap <= 60px)
-    no_txt_sorted = sorted(no_txt, key=lambda c: c['global_bbox'][1])
-    clusters: list[list[dict]] = []
-    for c in no_txt_sorted:
-        cy0, cy1 = c['global_bbox'][1], c['global_bbox'][3]
-        if clusters and cy0 <= max(x['global_bbox'][3] for x in clusters[-1]) + 50:
-            clusters[-1].append(c)
-        else:
-            clusters.append([c])
-
-    regions = []
-    for cl in clusters:
-        if len(cl) < 3:
+    # Path 2 (more sensitive): a single `image-region` control is itself a graphic
+    # region even without >=3 NO_TEXT controls. Catches lone pixel-art banners/icons.
+    for c in controls:
+        if c.get('kind') != 'image-region':
             continue
-        x0 = min(c['global_bbox'][0] for c in cl)
-        y0 = min(c['global_bbox'][1] for c in cl)
-        x1 = max(c['global_bbox'][2] for c in cl)
-        y1 = max(c['global_bbox'][3] for c in cl)
+        x0, y0, x1, y1 = c['global_bbox']
         bw, bh = x1 - x0, y1 - y0
-        if bw < 260 or bh < 60:
+        if bw < 120 or bh < 40:
             continue
-        # Count OCR items strictly inside this region
         inside_ocr = 0
+        low_conf_ocr = 0
         for it in ocr_items:
             ob = it['bbox']
             ocx = (ob[0] + ob[2]) * 0.5
             ocy = (ob[1] + ob[3]) * 0.5
             if x0 <= ocx <= x1 and y0 <= ocy <= y1:
                 inside_ocr += 1
-        if inside_ocr <= 1:
+                if float(it.get('confidence', 100.0)) < 70.0:
+                    low_conf_ocr += 1
+        # A lone image-region with little or low-confidence OCR is a graphic region.
+        if inside_ocr <= 1 or low_conf_ocr >= 1:
+            if any(_box_contains(r['bbox'], [x0, y0, x1, y1], 0.6) for r in regions):
+                continue
             regions.append({
                 'bbox': [x0, y0, x1, y1],
                 'size': [bw, bh],
-                'no_text_controls': len(cl),
+                'no_text_controls': 1,
                 'ocr_items': inside_ocr,
+                'source': 'image-region-control',
             })
+
     return regions
+
+
+# OCR items below this (uncalibrated) confidence are flagged as weak readings that
+# native vision / a VLM would likely resolve better.
+_VC_LOW_CONF = 70.0
+
+
+def _vision_complement_crop(bbox: list[int], full_w: int, full_h: int,
+                            pad_frac: float = 0.10, min_pad: int = 8) -> list[int]:
+    """Compute a padded `crop=x:y:w:h` (global coords) around a bbox, clamped to the frame."""
+    x0, y0, x1, y1 = bbox
+    bw, bh = x1 - x0, y1 - y0
+    pad = max(min_pad, int(round(max(bw, bh) * pad_frac)))
+    cx0 = max(0, x0 - pad)
+    cy0 = max(0, y0 - pad)
+    cx1 = min(full_w, x1 + pad)
+    cy1 = min(full_h, y1 + pad)
+    return [cx0, cy0, cx1 - cx0, cy1 - cy0]
+
+
+def _detect_vision_complement(ctx: FilterContext) -> list[dict]:
+    """Detect where native vision (or a VLM) would complement FlowSight's measurements.
+
+    Epistemic note: every entry is INFERRED — a *suggestion* of where the text-only
+    pipeline is weak, never a claim about content. Each entry carries an exact
+    `crop=x:y:w:h` (global coords) and a suggested question so an agent can escalate
+    to `vlm_probe` or native vision without guessing the region.
+
+    Weak-point signals (DEMONSTRATED inputs -> INFERRED recommendation):
+      - graphic_region: a graphic/pixel-art region (semantic content NOT_DEMONSTRATED)
+      - ocr_in_graphic: an OCR item read *inside* a graphic region (suspect reading)
+      - low_conf_ocr:   an OCR item below the observed-confidence threshold
+    """
+    ocr_items = ctx.artifacts.get('ocr', {}).get('items', [])
+    controls = ctx.artifacts.get('controls', {}).get('controls', [])
+    if not ocr_items and not controls:
+        return []
+
+    full_w, full_h = ctx.full_w, ctx.full_h
+    g_regions = _detect_graphic_regions_no_text(ctx)
+    entries: list[dict] = []
+    seen: set[tuple[int, int, int, int]] = set()
+
+    def _add(reason: str, bbox: list[int], question: str, extra: dict | None = None) -> None:
+        key = tuple(bbox)
+        if key in seen:
+            return
+        seen.add(key)
+        entry = {
+            'reason': reason,
+            'bbox': bbox,
+            'crop': _vision_complement_crop(bbox, full_w, full_h),
+            'question': question,
+        }
+        if extra:
+            entry.update(extra)
+        entries.append(entry)
+
+    # 1. Graphic regions -> native vision would identify what they depict
+    for gr in g_regions:
+        _add(
+            'graphic_region',
+            gr['bbox'],
+            'Describe this graphic/pixel-art region: what does it depict?',
+            {'ocr_items': gr.get('ocr_items', 0)},
+        )
+
+    # 2. LOW-confidence OCR items read inside graphic regions -> suspect (text over art).
+    #    High-confidence text over an image is usually a real label, not a misread.
+    for it in ocr_items:
+        conf = float(it.get('confidence', 100.0))
+        if conf >= _VC_LOW_CONF:
+            continue
+        ob = it['bbox']
+        ocx = (ob[0] + ob[2]) * 0.5
+        ocy = (ob[1] + ob[3]) * 0.5
+        for gr in g_regions:
+            x0, y0, x1, y1 = gr['bbox']
+            if x0 <= ocx <= x1 and y0 <= ocy <= y1:
+                _add(
+                    'ocr_in_graphic',
+                    ob,
+                    f"Is there real text here, or is this part of the graphic? (OCR read {it.get('text')!r} at conf {conf:.0f})",
+                    {'text': it.get('text'), 'conf': round(conf, 1)},
+                )
+                break
+
+    # 3. Low-confidence OCR items -> native vision would read them more reliably
+    for it in ocr_items:
+        conf = float(it.get('confidence', 100.0))
+        if conf < _VC_LOW_CONF:
+            _add(
+                'low_conf_ocr',
+                it['bbox'],
+                f"What exact text or symbol is in this small region? (OCR read {it.get('text')!r} at conf {conf:.0f})",
+                {'text': it.get('text'), 'conf': round(conf, 1)},
+            )
+
+    # Rank: graphic regions first (highest value), then by confidence ascending
+    order = {'graphic_region': 0, 'ocr_in_graphic': 1, 'low_conf_ocr': 2}
+    entries.sort(key=lambda e: (order.get(e['reason'], 9), e.get('conf', 0.0)))
+    return entries[:8]
 
 
 def _detect_top_chrome_structure(ctx: FilterContext) -> dict | None:
@@ -1525,6 +1681,20 @@ def format_pipeline_report(ctx: FilterContext, max_chars: int = 6500, ocr_limit:
                 f'window_title_bar_y={chrome["title_y"]} (1 title: {chrome["title_text"]!r}) | '
                 f'tab_strip_y={chrome["tab_y"]} ({chrome["tab_count"]} tabs: {chrome["tab_texts"]!r})'
             )
+        vc = _detect_vision_complement(ctx)
+        if vc:
+            out.append(
+                'VISION_COMPLEMENT (INFERRED — where native vision / VLM would help FlowSight; '
+                'each entry gives an exact crop + suggested question, content NOT_DEMONSTRATED):'
+            )
+            for e in vc:
+                extra = ''
+                if e.get('text') is not None:
+                    extra = f" ocr={e['text']!r}(conf={e.get('conf')})"
+                out.append(
+                    f'  reason={e["reason"]:<14s} bbox={e["bbox"]} crop={e["crop"]}{extra} '
+                    f'-> escalate: vlm_probe=question={e["question"]!r} (or native vision)'
+                )
 
     if 'ocr' in ctx.artifacts:
         oc = ctx.artifacts['ocr']
