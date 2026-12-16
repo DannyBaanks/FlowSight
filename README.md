@@ -129,6 +129,8 @@ python3 flowsight_mcp.py
 
 ### Ejecutar pruebas y evaluación de OCR
 
+En GitHub, [`.github/workflows/tests.yml`](.github/workflows/tests.yml) corre la suite Python (3.10 y 3.12) y, en otro job, compila el OCR de Zig 0.16 con su atlas y corre `zig build test` + los gates Python del backend, en cada push a `main` y en cada PR.
+
 ```bash
 # Tests unitarios del motor nativo Zig OCR
 (cd zig_ocr && zig build test)
