@@ -1,3 +1,5 @@
 # Dependencias para correr la suite de pruebas.
 -r requirements.txt
 pytest>=8
+# Varias pruebas (índice, timeline, caché OCR) leen texto real: necesitan un backend OCR.
+rapidocr-onnxruntime>=1.3

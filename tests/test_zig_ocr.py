@@ -217,6 +217,9 @@ def test_zig_ocr_case_and_split_i_at_13px_keeps_real_colons():
     """Regressions from the 4b85bf5 audit: capitals lowercased at 13px, ':' for 'i' in Ubuntu 13px."""
     lines = ["Configuración del sistema", "Origen y Salida", "Sistema operativo", "key:value pairs", "Usuario: admin"]
     fonts = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf"]
+    fonts = [fp for fp in fonts if os.path.isfile(fp)]
+    if not fonts:
+        pytest.skip("neither DejaVuSans nor Ubuntu-R is installed")
     for fp in fonts:
         img = Image.new("RGB", (420, 30 * len(lines) + 20), (30, 30, 30))
         draw = ImageDraw.Draw(img)
