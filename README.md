@@ -79,10 +79,10 @@ Expone **14 tools** (solo lectura sobre imágenes/videos; compatible con `mcp 2.
 
 ## Instalación rápida y uso CLI
 
-Requisitos: Python ≥3.10, `Pillow`, `numpy`, `opencv-python`, `scipy`, `mcp` (para el servidor MCP); opcionalmente **Zig 0.16** para compilar el backend nativo `zig_ocr` (recomendado para `--one-shot`), o `rapidocr-onnxruntime` / `tesseract` para OCR alternativo.
+Requisitos: Python ≥3.10, `Pillow`, `numpy`, `opencv-python-headless`, `scipy`, `mcp` (para el servidor MCP), todos en `requirements.txt` (`requirements-dev.txt` añade `pytest`); opcionalmente **Zig 0.16** para compilar el backend nativo `zig_ocr` (recomendado para `--one-shot`), o `rapidocr-onnxruntime` / `tesseract` para OCR alternativo.
 
 ```bash
-python3 -m pip install -r requirements.txt
+python3 -m pip install -r requirements.txt        # o requirements-dev.txt para correr las pruebas
 
 # --- (Opcional, recomendado) Compilar backend nativo Zig 0.16 Shape OCR ---
 (cd zig_ocr && zig build -Doptimize=ReleaseFast && python3 build_atlas.py)

@@ -1,1 +1,9 @@
+# Dependencias de ejecución de FlowSight (CLI + servidor MCP).
 Pillow>=10,<14
+numpy>=1.24
+opencv-python-headless>=4.8
+scipy>=1.10
+mcp>=1.0
+
+# OCR opcional (no obligatorio; el backend Zig o tesseract también sirven):
+#   python3 -m pip install "rapidocr-onnxruntime>=1.3"

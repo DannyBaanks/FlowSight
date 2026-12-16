@@ -1,0 +1,3 @@
+# Dependencias para correr la suite de pruebas.
+-r requirements.txt
+pytest>=8
