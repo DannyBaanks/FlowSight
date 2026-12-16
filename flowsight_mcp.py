@@ -291,7 +291,9 @@ def flowsight_screen_filters() -> str:
         'or "crop=0:0:400:400,vlm_probe=question=Describe icon" (requires FLOWSIGHT_VLM_ENABLED=1) '
         'or "layout,controls,ocr,ui_diff=/path/before.png". '
         'Returns panels, clickable control centers (cx, cy), OCR text + associations, wireframe map, '
-        'and exact global coordinates.'
+        'and exact global coordinates. Set one_shot=true for the single-call full-screen preset '
+        '(theme,layout,controls,ocr with zig if built,ui_map; max_chars>=16000, ocr_limit>=150; ignores vf). '
+        'When ocr runs, a VISION_COMPLEMENT block lists exact crops where native vision / vlm_probe would help.'
     ),
 )
 def flowsight_screen_run(
@@ -299,9 +301,14 @@ def flowsight_screen_run(
     vf: str = 'theme,layout,controls,text_bands,ocr,ui_map=48:20',
     max_chars: int = 6500,
     ocr_limit: int = 25,
+    one_shot: bool = False,
 ) -> str:
     try:
         vlm_policy, vlm_backend = fvlm.resolve_runtime_vlm_config()
+        if one_shot:
+            vf = fscr.one_shot_vf()
+            max_chars = max(max_chars, fscr.ONE_SHOT_MAX_CHARS)
+            ocr_limit = max(ocr_limit, fscr.ONE_SHOT_OCR_LIMIT)
 
         # Check cache
         cached_ctx, cache_status = _get_cached_pipeline(image_path, vf, vlm_policy, vlm_backend)
@@ -329,7 +336,8 @@ def flowsight_screen_run(
     description=(
         'Bounded targeted query over a screenshot pipeline result without dumping full JSON. '
         'Selectors: "P0" (panel), "W1" (local control), "K0" (persistent diff track), '
-        '"ambiguities", "ocr", "controls", "layout", "ui_diff", "vlm_probe".'
+        '"ambiguities", "vision_complement" (exact crops where native vision / vlm_probe would help), '
+        '"ocr", "controls", "layout", "ui_diff", "vlm_probe".'
     ),
 )
 def flowsight_screen_query(

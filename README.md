@@ -31,6 +31,7 @@ Pipeline determinista `-vf "f1=...,f2,..."` (OpenCV + NumPy + SciPy + Pillow) co
   - `ocr_in_graphic` — lectura OCR **baja-confianza** dentro de una región gráfica (texto sobre arte, lectura sospechosa); un texto de alta confianza sobre una imagen se trata como etiqueta real, no como sospechoso.
   - `low_conf_ocr` — lectura OCR por debajo del umbral de confianza observado (glifos pequeños, iconos, acentos) que la visión nativa leería con más fiabilidad.
   Bloque aditivo (no rompe el formato existente), deduplicado por `bbox` y limitado a 8 entradas. Tests: [`tests/test_vision_complement.py`](tests/test_vision_complement.py).
+  También disponible fuera del reporte de texto: selector `vision_complement` (alias `vc`) en `flowsight_screen_query`, y clave `vision_complement` en la salida `--json`. Tests: [`tests/test_mcp_one_shot.py`](tests/test_mcp_one_shot.py).
 - **`ui_map`** — mapa wireframe ASCII compacto de divisores, controles y texto.
 - **`ui_diff=before.png`** ([`flowsight_diff.py`](flowsight_diff.py)) — **diff basado en identidad temporal** con asignación global óptima (`scipy.optimize.linear_sum_assignment`), tracks persistentes `track=K0..Kn` separados de los índices locales `W_i`, preservación de ambos frames y 9 clasificaciones (`NEW_CONTROL`, `REMOVED_CONTROL`, `MOVED_CONTROL`, `RESIZED_CONTROL`, `TEXT_CHANGED`, `COLOR_CHANGED`, `STATE_CHANGED_CANDIDATE` [`INFERRED`], `UNCHANGED_CONTROL`, `AMBIGUOUS_MATCH`).
 - **`vlm_probe`** ([`flowsight_vlm.py`](flowsight_vlm.py)) — escalación opcional a un VLM **apagada por defecto (fail-closed)**, estrictamente limitada a recortes (`crop=x:y:w:h` obligatorio, `<= 1024 px/lado`, `<= 512×512 px`), loopback por defecto (`allow_remote=False`), adaptador OpenAI-compatible en CLI (`--enable-vlm`) y MCP (`FLOWSIGHT_VLM_ENABLED=1`), salida siempre marcada `VLM_INFERRED`.
@@ -68,7 +69,7 @@ Expone **14 tools** (solo lectura sobre imágenes/videos; compatible con `mcp 2.
 
 | Grupo | Tools |
 |---|---|
-| **Filtros de pantalla (M3/M4)** | `flowsight_screen_filters`, `flowsight_screen_run`, `flowsight_screen_query` |
+| **Filtros de pantalla (M3/M4)** | `flowsight_screen_filters`, `flowsight_screen_run` (con `one_shot=true` = preset `--one-shot`), `flowsight_screen_query` (incl. selector `vision_complement`) |
 | **Índice progresivo (M5-A)** | `flowsight_index_add`, `flowsight_index_search`, `flowsight_index_purge` |
 | **Timeline / Video (M5-B)** | `flowsight_timeline_scan` |
 | **Bloques 1920×1080 (M2)** | `flowsight_map_blocks`, `flowsight_get_block`, `flowsight_subdivide_block`, `flowsight_stitch_blocks` |

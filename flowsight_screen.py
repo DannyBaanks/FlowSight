@@ -1181,7 +1181,7 @@ def to_canonical_dict(ctx: FilterContext) -> dict[str, Any]:
 
 
 def query_canonical(ctx: FilterContext, selector: str) -> str:
-    """Bounded targeted query over canonical artifacts (e.g. 'P0', 'W1', 'K0', 'ambiguities', 'ocr', 'ui_diff')."""
+    """Bounded targeted query over canonical artifacts (e.g. 'P0', 'W1', 'K0', 'ambiguities', 'vision_complement', 'ocr', 'ui_diff')."""
     sel = selector.strip()
     if sel.upper().startswith('P') and sel[1:].isdigit():
         panels = ctx.artifacts.get('layout', {}).get('panels', [])
@@ -1229,9 +1229,22 @@ def query_canonical(ctx: FilterContext, selector: str) -> str:
                 )
         return '\n'.join(lines) if lines else 'NO AMBIGUITIES RECORDED'
 
+    if sel.lower() in ('vision_complement', 'vc'):
+        if 'ocr' not in ctx.artifacts and 'controls' not in ctx.artifacts:
+            raise FilterDeny('vision_complement needs controls and/or ocr in the -vf chain')
+        vc = vision_complement(ctx)
+        if not vc:
+            return 'VISION_COMPLEMENT: no weak points detected (nothing to escalate)'
+        return '\n'.join([
+            f'VISION_COMPLEMENT (INFERRED — {len(vc)} weak point(s); content NOT_DEMONSTRATED):',
+            *format_vision_complement(vc),
+        ])
+
     if sel.lower() in ctx.artifacts:
         return json.dumps(ctx.artifacts[sel.lower()], indent=2, ensure_ascii=False)[:6000]
-    raise FilterDeny(f'unknown selector {selector!r}; use P<n>, W<n>, K<n>, ambiguities, or artifact key')
+    raise FilterDeny(
+        f'unknown selector {selector!r}; use P<n>, W<n>, K<n>, ambiguities, vision_complement, or artifact key'
+    )
 
 
 def _format_control_line(c: dict[str, Any]) -> str:
@@ -1603,6 +1616,36 @@ def _detect_top_chrome_structure(ctx: FilterContext) -> dict | None:
     }
 
 
+# Single-call full-screen preset shared by the CLI (`--one-shot`) and the MCP server.
+ONE_SHOT_MAX_CHARS = 16000
+ONE_SHOT_OCR_LIMIT = 150
+
+
+def one_shot_vf(ocr_backend: str | None = None) -> str:
+    """Return the `--one-shot` filter chain (zig OCR when built, else `auto`)."""
+    eff_b = ocr_backend or ('zig' if focr.detect_zig_ocr_engine()[0] else 'auto')
+    return f'theme,layout,controls,ocr=backend={eff_b},ui_map'
+
+
+def vision_complement(ctx: FilterContext) -> list[dict]:
+    """Public, structured VISION_COMPLEMENT entries (INFERRED) for JSON/MCP consumers."""
+    return _detect_vision_complement(ctx)
+
+
+def format_vision_complement(entries: list[dict]) -> list[str]:
+    """Render VISION_COMPLEMENT entries as compact report lines (one per entry)."""
+    lines = []
+    for e in entries:
+        extra = ''
+        if e.get('text') is not None:
+            extra = f" ocr={e['text']!r}(conf={e.get('conf')})"
+        lines.append(
+            f'  reason={e["reason"]:<14s} bbox={e["bbox"]} crop={e["crop"]}{extra} '
+            f'-> escalate: vlm_probe=question={e["question"]!r} (or native vision)'
+        )
+    return lines
+
+
 def format_pipeline_report(ctx: FilterContext, max_chars: int = 6500, ocr_limit: int = 25) -> str:
     total_ms = round(sum(t['ms'] for t in ctx.trace), 2)
     chain = ' -> '.join(f'{t["filter"]}({t["ms"]}ms)' for t in ctx.trace)
@@ -1687,14 +1730,7 @@ def format_pipeline_report(ctx: FilterContext, max_chars: int = 6500, ocr_limit:
                 'VISION_COMPLEMENT (INFERRED — where native vision / VLM would help FlowSight; '
                 'each entry gives an exact crop + suggested question, content NOT_DEMONSTRATED):'
             )
-            for e in vc:
-                extra = ''
-                if e.get('text') is not None:
-                    extra = f" ocr={e['text']!r}(conf={e.get('conf')})"
-                out.append(
-                    f'  reason={e["reason"]:<14s} bbox={e["bbox"]} crop={e["crop"]}{extra} '
-                    f'-> escalate: vlm_probe=question={e["question"]!r} (or native vision)'
-                )
+            out.extend(format_vision_complement(vc))
 
     if 'ocr' in ctx.artifacts:
         oc = ctx.artifacts['ocr']
@@ -1874,10 +1910,9 @@ def main(argv=None) -> int:
         max_chars = args.max_chars
         ocr_limit = args.ocr_limit
         if args.one_shot:
-            eff_b = args.ocr_backend or ('zig' if focr.detect_zig_ocr_engine()[0] else 'auto')
-            vf_str = f'theme,layout,controls,ocr=backend={eff_b},ui_map'
-            max_chars = max(max_chars, 16000)
-            ocr_limit = max(ocr_limit, 150)
+            vf_str = one_shot_vf(args.ocr_backend)
+            max_chars = max(max_chars, ONE_SHOT_MAX_CHARS)
+            ocr_limit = max(ocr_limit, ONE_SHOT_OCR_LIMIT)
         elif args.ocr_backend and 'ocr' in vf_str:
             vf_str = re.sub(r'\bocr(?=(?:,|$))', f'ocr=backend={args.ocr_backend}', vf_str)
 
@@ -1892,6 +1927,8 @@ def main(argv=None) -> int:
                 'trace': ctx.trace,
                 'artifacts': ctx.artifacts,
             }
+            if 'ocr' in ctx.artifacts or 'controls' in ctx.artifacts:
+                payload['vision_complement'] = vision_complement(ctx)
             print(json.dumps(payload, indent=2, ensure_ascii=False))
         else:
             print(format_pipeline_report(ctx, max_chars=max_chars, ocr_limit=ocr_limit))
