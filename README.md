@@ -32,6 +32,7 @@ Pipeline determinista `-vf "f1=...,f2,..."` (OpenCV + NumPy + SciPy + Pillow) co
   - `low_conf_ocr` — lectura OCR por debajo del umbral de confianza observado (glifos pequeños, iconos, acentos) que la visión nativa leería con más fiabilidad.
   Bloque aditivo (no rompe el formato existente), deduplicado por `bbox` y limitado a 8 entradas. Tests: [`tests/test_vision_complement.py`](tests/test_vision_complement.py).
   También disponible fuera del reporte de texto: selector `vision_complement` (alias `vc`) en `flowsight_screen_query`, y clave `vision_complement` en la salida `--json`. Tests: [`tests/test_mcp_one_shot.py`](tests/test_mcp_one_shot.py).
+- **Atlas con fuentes fijas** — `zig_ocr/atlas.fsoa` viene en el repo y se construye con las 16 fuentes de [`zig_ocr/fonts/`](zig_ocr/fonts/) (con sus licencias), no con las que tenga instaladas cada máquina. `zig_ocr/atlas.manifest.json` guarda el `sha256` del atlas y de cada fuente y las versiones de Pillow, FreeType y numpy; `python3 zig_ocr/build_atlas.py --check` lo verifica y comprueba que una reconstrucción sale idéntica (con `--system-fonts` se usa el comportamiento anterior). Tests: [`tests/test_atlas_pinned.py`](tests/test_atlas_pinned.py).
 - **Registro del OCR usado (`provenance`)** — cada resultado de `ocr` trae `provenance` con el backend pedido y el que corrió (útil con `backend=auto`), la versión del motor, el preprocesado y, para Zig, el `sha256` del binario y del `atlas.fsoa` y su número de plantillas (para RapidOCR, la versión de `onnxruntime` y el modelo de reconocimiento). El reporte lo muestra en una línea `provenance:` bajo `OCR:`. El hash del atlas también entra en la clave de la caché de OCR, así que reconstruir el atlas invalida resultados viejos. La huella `content_sha256` deja fuera `provenance`, para que dos máquinas que leen lo mismo coincidan. Tests: [`tests/test_ocr_provenance.py`](tests/test_ocr_provenance.py).
 - **Salida canónica determinista (`--canonical`)** — quita tiempos (`ms`, `elapsed_ms`, `zig_ocr_ms`) y la marca de caché, y añade una línea `FINGERPRINT: content_sha256=… deterministic=yes|no`: la misma imagen con la misma cadena `-vf` y los mismos motores da un reporte (o JSON) idéntico byte por byte, sin importar el tiempo de ejecución, el número de CPU, el estado de la caché o `PYTHONHASHSEED`. `--json` siempre incluye `content_sha256` y `deterministic`; en MCP se activa con `canonical=true` en `flowsight_screen_run` y `flowsight_screen_query`. `deterministic=no` avisa cuando la cadena incluye un filtro no determinista (`vlm_probe`). Tests: [`tests/test_determinism.py`](tests/test_determinism.py).
 - **`ui_map`** — mapa wireframe ASCII compacto de divisores, controles y texto.
@@ -90,7 +91,7 @@ Requisitos: Python ≥3.10, `Pillow`, `numpy`, `opencv-python-headless`, `scipy`
 python3 -m pip install -r requirements.txt        # o requirements-dev.txt para correr las pruebas
 
 # --- (Opcional, recomendado) Compilar backend nativo Zig 0.16 Shape OCR ---
-(cd zig_ocr && zig build -Doptimize=ReleaseFast && python3 build_atlas.py)
+(cd zig_ocr && zig build -Doptimize=ReleaseFast)   # el atlas.fsoa ya viene en el repo
 
 # --- Capturas de pantalla estilo ffmpeg (M3/M4) y preset --one-shot ---
 python3 flowsight_screen.py --filters
@@ -134,7 +135,7 @@ python3 flowsight_mcp.py
 
 ### Ejecutar pruebas y evaluación de OCR
 
-En GitHub, [`.github/workflows/tests.yml`](.github/workflows/tests.yml) corre la suite Python (3.10 y 3.12) y, en otro job, compila el OCR de Zig 0.16 con su atlas y corre `zig build test` + los gates Python del backend, en cada push a `main` y en cada PR.
+En GitHub, [`.github/workflows/tests.yml`](.github/workflows/tests.yml) corre la suite Python (3.10 y 3.12) y, en otro job, compila el OCR de Zig 0.16, usa el atlas del repo (y comprueba, de forma informativa, que se reconstruye igual) y corre `zig build test` + los gates Python del backend, en cada push a `main` y en cada PR.
 
 ```bash
 # Tests unitarios del motor nativo Zig OCR
