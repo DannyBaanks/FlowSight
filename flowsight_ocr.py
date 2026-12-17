@@ -80,7 +80,8 @@ def _ocr_cache_key(
     """Generate cache key for OCR result."""
     img_hash = _image_sha256(rgb)
     crop_bbox = (offset_x, offset_y, offset_x + rgb.shape[1], offset_y + rgb.shape[0])
-    params = (backend, lang, min_observed_conf, psm, rec_model or '')
+    # Engine identity (zig binary + atlas hashes) keeps a rebuilt atlas from serving stale results.
+    params = (backend, lang, min_observed_conf, psm, rec_model or '', _engine_identity(backend))
     return (img_hash, crop_bbox, params)
 
 
@@ -419,6 +420,116 @@ def compute_cer_wer(reference: str, hypothesis: str) -> dict[str, float]:
     return {'cer': round(cer, 4), 'wer': round(wer, 4)}
 
 
+# ============================================================================
+# OCR provenance: which engine, version and atlas produced the text
+# ============================================================================
+
+_FILE_SHA_CACHE: dict[tuple[str, int, int], str] = {}
+_FILE_SHA_LOCK = threading.Lock()
+
+
+def file_sha256(path: str | None) -> str | None:
+    """sha256 of a file, memoized by (realpath, mtime_ns, size); None if unreadable."""
+    if not path:
+        return None
+    try:
+        real = os.path.realpath(path)
+        st = os.stat(real)
+    except OSError:
+        return None
+    key = (real, st.st_mtime_ns, st.st_size)
+    with _FILE_SHA_LOCK:
+        hit = _FILE_SHA_CACHE.get(key)
+    if hit is not None:
+        return hit
+    h = hashlib.sha256()
+    try:
+        with open(real, 'rb') as f:
+            for chunk in iter(lambda: f.read(1 << 20), b''):
+                h.update(chunk)
+    except OSError:
+        return None
+    digest = h.hexdigest()
+    with _FILE_SHA_LOCK:
+        _FILE_SHA_CACHE[key] = digest
+    return digest
+
+
+def atlas_template_count(atlas_path: str | None) -> int | None:
+    """Template count from an FSOA header (magic, version, grid_w, grid_h, reserved, count)."""
+    if not atlas_path:
+        return None
+    try:
+        with open(atlas_path, 'rb') as f:
+            hdr = f.read(16)
+        magic, _ver, _gw, _gh, _res, count = struct.unpack('<4sHHHHI', hdr)
+    except (OSError, struct.error):
+        return None
+    return int(count) if magic == b'FSOA' else None
+
+
+def _engine_identity(backend: str) -> str:
+    """Short identity string for cache keys; only zig has on-disk artifacts that can change in-process."""
+    if backend != 'zig':
+        return ''
+    bin_path, atlas_path, _ver = detect_zig_ocr_engine()
+    return f'{file_sha256(bin_path) or "-"}:{file_sha256(atlas_path) or "-"}'
+
+
+def _onnxruntime_version() -> str | None:
+    try:
+        from importlib.metadata import version
+        return version('onnxruntime')
+    except Exception:
+        return None
+
+
+def ocr_provenance(
+    backend_requested: str,
+    backend_used: str,
+    res: dict[str, Any],
+    *,
+    min_observed_conf: float,
+    psm: int,
+    rec_model_path: str | None = None,
+) -> dict[str, Any]:
+    """Record what actually read the text, so two machines' outputs can be compared.
+
+    Kept out of the content fingerprint (flowsight_screen.content_fingerprint), which
+    covers results only; it stays in canonical reports and JSON.
+    """
+    prov: dict[str, Any] = {
+        'backend_requested': backend_requested,
+        'backend_used': backend_used,
+        'engine': res.get('engine'),
+        'lang': res.get('lang'),
+        'min_observed_conf': min_observed_conf,
+        'preprocessing': res.get('preprocessing'),
+    }
+    if backend_used == 'zig':
+        bin_path, atlas_path, _ver = detect_zig_ocr_engine()
+        prov['binary_sha256'] = file_sha256(bin_path)
+        prov['atlas_sha256'] = file_sha256(atlas_path)
+        prov['atlas_templates'] = atlas_template_count(atlas_path)
+    elif backend_used == 'rapidocr':
+        prov['onnxruntime'] = _onnxruntime_version()
+        prov['rec_model'] = os.path.basename(rec_model_path) if rec_model_path else 'default'
+        if rec_model_path:
+            prov['rec_model_sha256'] = file_sha256(rec_model_path)
+    elif backend_used == 'tesseract':
+        prov['psm'] = psm
+    return prov
+
+
+def _resolve_backend(bmode: str, tesseract_available: bool) -> str:
+    """Map a requested backend ('auto', 'zig', 'rapidocr', 'tesseract') to the one that runs."""
+    if bmode == 'zig':
+        return 'zig'
+    if bmode == 'rapidocr' or (bmode == 'auto' and not tesseract_available):
+        return 'rapidocr'
+    return 'tesseract'
+
+
 def detect_tesseract_engine() -> tuple[str | None, str]:
     """Return (binary_path, version_string) or (None, 'absent')."""
     tess = shutil.which('tesseract')
@@ -718,6 +829,47 @@ def run_ocr(
     provider: Callable[..., dict[str, Any]] | None = None,
     rec_model_path: str | None = None,
 ) -> dict[str, Any]:
+    """Run local OCR and attach a `provenance` record (see `ocr_provenance`).
+
+    Same arguments and result as `_run_ocr_core`, plus `provenance`.
+    """
+    res = _run_ocr_core(
+        rgb, offset_x, offset_y, source_frame, lang=lang, min_observed_conf=min_observed_conf,
+        psm=psm, timeout_s=timeout_s, backend=backend, provider=provider, rec_model_path=rec_model_path,
+    )
+    bmode = (backend or 'auto').strip().lower()
+    if provider is not None:
+        res.setdefault('provenance', {
+            'backend_requested': bmode,
+            'backend_used': 'provider',
+            'engine': res.get('engine'),
+        })
+        return res
+    if res.get('status') == OCR_ABSENT:
+        used = 'none'
+    else:
+        tess_avail = detect_tesseract_engine()[0] is not None if bmode == 'auto' else False
+        used = _resolve_backend(bmode, tess_avail)
+    eff_rec = rec_model_path or os.environ.get(FLOWSIGHT_OCR_REC_MODEL_ENV) or None
+    res['provenance'] = ocr_provenance(
+        bmode, used, res, min_observed_conf=min_observed_conf, psm=psm, rec_model_path=eff_rec,
+    )
+    return res
+
+
+def _run_ocr_core(
+    rgb: np.ndarray,
+    offset_x: int,
+    offset_y: int,
+    source_frame: str,
+    lang: str = 'eng',
+    min_observed_conf: float = DEFAULT_MIN_OBSERVED_CONF,
+    psm: int = 11,
+    timeout_s: float = 30.0,
+    backend: str = 'auto',
+    provider: Callable[..., dict[str, Any]] | None = None,
+    rec_model_path: str | None = None,
+) -> dict[str, Any]:
     """Run local OCR (`tesseract` or `rapidocr-onnxruntime`) over an RGB array.
 
     `backend`:
@@ -740,12 +892,7 @@ def run_ocr(
 
     # Resolve effective backend before cache lookup so 'auto' and 'rapidocr'/'tesseract'/'zig' share or separate cleanly
     tess, engine_ver = detect_tesseract_engine()
-    if bmode == 'zig':
-        eff_backend = 'zig'
-    elif bmode == 'rapidocr' or (bmode == 'auto' and not tess):
-        eff_backend = 'rapidocr'
-    else:
-        eff_backend = 'tesseract'
+    eff_backend = _resolve_backend(bmode, bool(tess))
 
     cached_res, cache_status = _get_cached_ocr(
         rgb, offset_x, offset_y, eff_backend, lang, min_observed_conf, psm, eff_rec
