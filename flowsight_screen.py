@@ -1182,20 +1182,23 @@ def to_canonical_dict(ctx: FilterContext) -> dict[str, Any]:
 
 # Keys whose values depend on timing or cache state, never on the image itself.
 VOLATILE_KEYS = frozenset({'ms', 'elapsed_ms', 'zig_ocr_ms', 'cache'})
+# The content fingerprint also leaves out where the result came from (engine hashes,
+# atlas, onnxruntime version), so two machines that read the same thing match.
+FINGERPRINT_EXCLUDED_KEYS = VOLATILE_KEYS | frozenset({'provenance'})
 
 
-def strip_volatile(obj: Any) -> Any:
+def strip_volatile(obj: Any, keys: frozenset[str] = VOLATILE_KEYS) -> Any:
     """Return a deep copy of `obj` without timing/cache keys (see VOLATILE_KEYS)."""
     if isinstance(obj, dict):
-        return {k: strip_volatile(v) for k, v in obj.items() if k not in VOLATILE_KEYS}
+        return {k: strip_volatile(v, keys) for k, v in obj.items() if k not in keys}
     if isinstance(obj, (list, tuple)):
-        return [strip_volatile(v) for v in obj]
+        return [strip_volatile(v, keys) for v in obj]
     return obj
 
 
-def canonical_json(obj: Any) -> str:
+def canonical_json(obj: Any, keys: frozenset[str] = VOLATILE_KEYS) -> str:
     """Stable JSON text: volatile keys removed, sorted keys, compact separators."""
-    return json.dumps(strip_volatile(obj), sort_keys=True, separators=(',', ':'), ensure_ascii=False, default=str)
+    return json.dumps(strip_volatile(obj, keys), sort_keys=True, separators=(',', ':'), ensure_ascii=False, default=str)
 
 
 def pipeline_is_deterministic(ctx: FilterContext) -> bool:
@@ -1206,10 +1209,30 @@ def pipeline_is_deterministic(ctx: FilterContext) -> bool:
 def content_fingerprint(ctx: FilterContext) -> str:
     """sha256 over the canonical screen model without timing/cache fields.
 
-    Same image name + same pixels + same -vf chain + same engines => same fingerprint,
-    whatever the run time, CPU count, cache state or PYTHONHASHSEED.
+    Same image name + same pixels + same -vf chain + same results => same fingerprint,
+    whatever the run time, CPU count, cache state or PYTHONHASHSEED. OCR provenance is
+    left out, so machines with different engine builds match when they read the same text.
     """
-    return hashlib.sha256(canonical_json(to_canonical_dict(ctx)).encode('utf-8')).hexdigest()
+    body = canonical_json(to_canonical_dict(ctx), FINGERPRINT_EXCLUDED_KEYS)
+    return hashlib.sha256(body.encode('utf-8')).hexdigest()
+
+
+def format_ocr_provenance(prov: dict[str, Any] | None) -> str | None:
+    """One report line naming the engine that read the text (hashes shortened to 12 chars)."""
+    if not prov:
+        return None
+    parts = [f'backend={prov.get("backend_used")}']
+    if prov.get('backend_requested') and prov.get('backend_requested') != prov.get('backend_used'):
+        parts.append(f'(requested {prov["backend_requested"]})')
+    if prov.get('engine'):
+        parts.append(f'engine={prov["engine"]!r}')
+    for key in ('atlas_sha256', 'binary_sha256', 'rec_model_sha256'):
+        if prov.get(key):
+            parts.append(f'{key}={str(prov[key])[:12]}')
+    for key in ('atlas_templates', 'onnxruntime', 'rec_model', 'psm', 'preprocessing'):
+        if prov.get(key) is not None:
+            parts.append(f'{key}={prov[key]}')
+    return '  provenance: ' + ' '.join(parts)
 
 
 def query_canonical(ctx: FilterContext, selector: str, canonical: bool = False) -> str:
@@ -1789,8 +1812,11 @@ def format_pipeline_report(
     if 'ocr' in ctx.artifacts:
         oc = ctx.artifacts['ocr']
         st = oc['status']
+        prov_line = format_ocr_provenance(oc.get('provenance'))
         if st in (focr.OCR_ABSENT, focr.OCR_ERROR):
             out.append(f'OCR: status={st} engine={oc.get("engine")} ({oc["detail"]})')
+            if prov_line:
+                out.append(prov_line)
         else:
             items = oc.get('items', [])
             lim = max(1, min(400, int(ocr_limit)))
@@ -1799,6 +1825,8 @@ def format_pipeline_report(
                 f'scale={oc.get("confidence_scale")} items={len(items)}'
                 + (':' if canonical else f' ({oc.get("elapsed_ms")}ms):')
             )
+            if prov_line:
+                out.append(prov_line)
             for ln in items[:lim]:
                 out.append(f'  {ln["id"]:<3s} [{ln["status"]}] bbox={ln["bbox"]} conf={ln["confidence"]} text={ln["text"]!r}')
             if len(items) > lim:
