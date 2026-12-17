@@ -58,3 +58,30 @@ jobs:
           python build_atlas.py --check
       - name: Gates Python del backend Zig
         run: python -m pytest -q tests/test_zig_ocr.py tests/test_mcp_one_shot.py -rs
+
+  determinism:
+    name: Determinismo (OCR real, atlas, orden y salida canónica)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Instalar dependencias
+        run: python -m pip install -r requirements-dev.txt
+      - name: Compilar binario Zig (el atlas ya viene en el repo)
+        working-directory: zig_ocr
+        run: zig build -Doptimize=ReleaseFast
+      - name: Pruebas de determinismo
+        run: >-
+          python -m pytest -q -rs
+          tests/test_determinism.py
+          tests/test_ocr_determinism.py
+          tests/test_ocr_provenance.py
+          tests/test_index_order.py
+          tests/test_atlas_pinned.py
