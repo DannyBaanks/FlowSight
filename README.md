@@ -32,6 +32,7 @@ Pipeline determinista `-vf "f1=...,f2,..."` (OpenCV + NumPy + SciPy + Pillow) co
   - `low_conf_ocr` — lectura OCR por debajo del umbral de confianza observado (glifos pequeños, iconos, acentos) que la visión nativa leería con más fiabilidad.
   Bloque aditivo (no rompe el formato existente), deduplicado por `bbox` y limitado a 8 entradas. Tests: [`tests/test_vision_complement.py`](tests/test_vision_complement.py).
   También disponible fuera del reporte de texto: selector `vision_complement` (alias `vc`) en `flowsight_screen_query`, y clave `vision_complement` en la salida `--json`. Tests: [`tests/test_mcp_one_shot.py`](tests/test_mcp_one_shot.py).
+- **Salida canónica determinista (`--canonical`)** — quita tiempos (`ms`, `elapsed_ms`, `zig_ocr_ms`) y la marca de caché, y añade una línea `FINGERPRINT: content_sha256=… deterministic=yes|no`: la misma imagen con la misma cadena `-vf` y los mismos motores da un reporte (o JSON) idéntico byte por byte, sin importar el tiempo de ejecución, el número de CPU, el estado de la caché o `PYTHONHASHSEED`. `--json` siempre incluye `content_sha256` y `deterministic`; en MCP se activa con `canonical=true` en `flowsight_screen_run` y `flowsight_screen_query`. `deterministic=no` avisa cuando la cadena incluye un filtro no determinista (`vlm_probe`). Tests: [`tests/test_determinism.py`](tests/test_determinism.py).
 - **`ui_map`** — mapa wireframe ASCII compacto de divisores, controles y texto.
 - **`ui_diff=before.png`** ([`flowsight_diff.py`](flowsight_diff.py)) — **diff basado en identidad temporal** con asignación global óptima (`scipy.optimize.linear_sum_assignment`), tracks persistentes `track=K0..Kn` separados de los índices locales `W_i`, preservación de ambos frames y 9 clasificaciones (`NEW_CONTROL`, `REMOVED_CONTROL`, `MOVED_CONTROL`, `RESIZED_CONTROL`, `TEXT_CHANGED`, `COLOR_CHANGED`, `STATE_CHANGED_CANDIDATE` [`INFERRED`], `UNCHANGED_CONTROL`, `AMBIGUOUS_MATCH`).
 - **`vlm_probe`** ([`flowsight_vlm.py`](flowsight_vlm.py)) — escalación opcional a un VLM **apagada por defecto (fail-closed)**, estrictamente limitada a recortes (`crop=x:y:w:h` obligatorio, `<= 1024 px/lado`, `<= 512×512 px`), loopback por defecto (`allow_remote=False`), adaptador OpenAI-compatible en CLI (`--enable-vlm`) y MCP (`FLOWSIGHT_VLM_ENABLED=1`), salida siempre marcada `VLM_INFERRED`.
@@ -69,7 +70,7 @@ Expone **14 tools** (solo lectura sobre imágenes/videos; compatible con `mcp 2.
 
 | Grupo | Tools |
 |---|---|
-| **Filtros de pantalla (M3/M4)** | `flowsight_screen_filters`, `flowsight_screen_run` (con `one_shot=true` = preset `--one-shot`), `flowsight_screen_query` (incl. selector `vision_complement`) |
+| **Filtros de pantalla (M3/M4)** | `flowsight_screen_filters`, `flowsight_screen_run` (con `one_shot=true` = preset `--one-shot`), `flowsight_screen_query` (incl. selector `vision_complement`); ambos aceptan `canonical=true` |
 | **Índice progresivo (M5-A)** | `flowsight_index_add`, `flowsight_index_search`, `flowsight_index_purge` |
 | **Timeline / Video (M5-B)** | `flowsight_timeline_scan` |
 | **Bloques 1920×1080 (M2)** | `flowsight_map_blocks`, `flowsight_get_block`, `flowsight_subdivide_block`, `flowsight_stitch_blocks` |
@@ -91,6 +92,7 @@ python3 -m pip install -r requirements.txt        # o requirements-dev.txt para 
 # --- Capturas de pantalla estilo ffmpeg (M3/M4) y preset --one-shot ---
 python3 flowsight_screen.py --filters
 python3 flowsight_screen.py -i screen.png --one-shot
+python3 flowsight_screen.py -i screen.png --one-shot --canonical   # reporte reproducible + content_sha256
 python3 flowsight_screen.py -i screen.png -vf "theme,layout,controls,text_bands,ocr,ui_map=48:20" --ocr-backend zig
 python3 flowsight_screen.py -i after.png  -vf "layout,controls,ocr,ui_diff=before.png"
 
