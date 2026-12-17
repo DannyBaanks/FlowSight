@@ -135,7 +135,7 @@ python3 flowsight_mcp.py
 
 ### Ejecutar pruebas y evaluación de OCR
 
-En GitHub, [`.github/workflows/tests.yml`](.github/workflows/tests.yml) corre la suite Python (3.10 y 3.12) y, en otro job, compila el OCR de Zig 0.16, usa el atlas del repo (y comprueba, de forma informativa, que se reconstruye igual) y corre `zig build test` + los gates Python del backend, en cada push a `main` y en cada PR.
+En GitHub, [`.github/workflows/tests.yml`](.github/workflows/tests.yml) corre la suite Python (3.10 y 3.12) y, en otro job, compila el OCR de Zig 0.16, usa el atlas del repo (y comprueba, de forma informativa, que se reconstruye igual) y corre `zig build test` + los gates Python del backend, en cada push a `main` y en cada PR. Un tercer job, **Determinismo**, compila el OCR de Zig y corre las pruebas de reproducibilidad: el OCR real (Zig y RapidOCR) leído varias veces en procesos nuevos con distinto `PYTHONHASHSEED`, en un solo núcleo con `taskset` y, para Zig, por el worker `--serve` y por `--pgm`, debe dar la misma salida canónica byte a byte; además verifica el atlas fijo, el orden de la búsqueda, el registro del OCR y la huella `content_sha256`.
 
 ```bash
 # Tests unitarios del motor nativo Zig OCR
@@ -144,6 +144,9 @@ En GitHub, [`.github/workflows/tests.yml`](.github/workflows/tests.yml) corre la
 # Suite Python (pytest o unittest; con FLOW en PYTHONPATH se ejecutan también los gates nativos de VM)
 pytest -q tests
 PYTHONPATH="/ruta/a/FLOW:." python3 -m unittest discover -s tests -v
+
+# Solo las pruebas de determinismo (las del OCR real se saltan si falta el motor)
+pytest -q -rs tests/test_determinism.py tests/test_ocr_determinism.py tests/test_ocr_provenance.py tests/test_index_order.py tests/test_atlas_pinned.py
 
 # Evaluación sintética de CER y rechazo de texturas del backend Zig OCR
 python3 bench/zig_ocr_eval.py -v
