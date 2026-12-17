@@ -45,6 +45,8 @@ Evita volcar múltiples capturas completas al contexto del LLM:
 - **Ranking + recorte listo para profundizar:** `search` filtra por texto, `theme`, `color` y fechas, devuelve top-K con fragmentos OCR, `bbox` global exacto y `deepen_vf="crop=x:y:w:h,controls,ocr"`.
 - **Ahorro medido** ([`reports/GATES_M5.md`](reports/GATES_M5.md)): en el benchmark de 7 capturas `1280×720` (`query="UFW 3128"`), pasó de `21,931 chars` (7 reportes completos) a `2,037 chars` (`search + crop` ganador) — **`90.71 %` menos contexto** y re-indexado cacheado en `1.90 ms`.
 
+Orden estable: los resultados de búsqueda se ordenan por puntaje, luego por términos encontrados, luego del más nuevo al más viejo y, en empate total, por ruta y `frame_id`, así que la misma búsqueda sobre el mismo índice siempre devuelve el mismo orden. Tests: [`tests/test_index_order.py`](tests/test_index_order.py).
+
 ### 3. Percepción temporal sobre videos y secuencias (`flowsight_timeline.py`, M5-B)
 Extiende la analogía con FFmpeg a secuencias ordenadas de capturas y videos `.mp4/.mkv/.webm/.avi` (`cv2.VideoCapture`):
 - **Salto de fotogramas estáticos por bloques (`8×6` tiles):** ignora frames repetidos/ruido de compresión pero detecta cambios localizados (~1 % de pantalla, como un solo botón cambiando de color o un banner de error).

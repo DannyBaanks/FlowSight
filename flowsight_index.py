@@ -472,6 +472,19 @@ def _pad_union_bbox(boxes: list[list[int]], width: int, height: int, pad: int = 
     return [x0, y0, max(x0 + 1, x1), max(y0 + 1, y1)]
 
 
+def rank_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Total, documented order for search results (sorts in place and returns the list).
+
+    1. higher score first; 2. more matched terms first; 3. newest mtime first;
+    4. then path and frame_id, so equal results never depend on SQLite row order.
+    Python's sort is stable, so the passes run from the last key to the first.
+    """
+    candidates.sort(key=lambda c: (str(c.get('path', '')), int(c.get('frame_id', 0))))
+    candidates.sort(key=lambda c: str(c.get('mtime_utc', '')), reverse=True)
+    candidates.sort(key=lambda c: (-float(c.get('score', 0.0)), -len(c.get('matched_terms', []))))
+    return candidates
+
+
 def search_index(
     query: str = '',
     *,
@@ -519,7 +532,7 @@ def search_index(
             params.append(until_f)
 
         frame_rows = con.execute(
-            f'SELECT * FROM frames WHERE {" AND ".join(where)} ORDER BY mtime_utc DESC',
+            f'SELECT * FROM frames WHERE {" AND ".join(where)} ORDER BY mtime_utc DESC, frame_id DESC',
             params,
         ).fetchall()
 
@@ -530,7 +543,7 @@ def search_index(
             fts_expr = ' OR '.join('"' + t.replace('"', '""') + '"' for t in terms)
             try:
                 fts_rows = con.execute(
-                    'SELECT frame_id, bm25(ocr_fts) AS rank FROM ocr_fts WHERE ocr_fts MATCH ?',
+                    'SELECT frame_id, bm25(ocr_fts) AS rank FROM ocr_fts WHERE ocr_fts MATCH ? ORDER BY rowid',
                     (fts_expr,),
                 ).fetchall()
                 for r in fts_rows:
@@ -544,8 +557,8 @@ def search_index(
         candidates: list[dict[str, Any]] = []
         for fr in frame_rows:
             fid = int(fr['frame_id'])
-            ctls = con.execute('SELECT * FROM controls WHERE frame_id = ?', (fid,)).fetchall()
-            ocrs = con.execute('SELECT * FROM ocr_items WHERE frame_id = ?', (fid,)).fetchall()
+            ctls = con.execute('SELECT * FROM controls WHERE frame_id = ? ORDER BY id', (fid,)).fetchall()
+            ocrs = con.execute('SELECT * FROM ocr_items WHERE frame_id = ? ORDER BY id', (fid,)).fetchall()
 
             # Optional color filter against controls OR dominant accent families
             matched_color_controls: list[dict[str, Any]] = []
@@ -627,9 +640,7 @@ def search_index(
                 'suggested_crop_vf': crop_vf,
             })
 
-        candidates.sort(key=lambda c: (-c['score'], -len(c['matched_terms']), c['mtime_utc']), reverse=False)
-        # Tie-break newest mtime first
-        candidates.sort(key=lambda c: (-c['score'], -len(c['matched_terms'])))
+        rank_candidates(candidates)
         shown = candidates[:top_k]
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
