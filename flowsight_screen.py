@@ -1180,7 +1180,39 @@ def to_canonical_dict(ctx: FilterContext) -> dict[str, Any]:
     }
 
 
-def query_canonical(ctx: FilterContext, selector: str) -> str:
+# Keys whose values depend on timing or cache state, never on the image itself.
+VOLATILE_KEYS = frozenset({'ms', 'elapsed_ms', 'zig_ocr_ms', 'cache'})
+
+
+def strip_volatile(obj: Any) -> Any:
+    """Return a deep copy of `obj` without timing/cache keys (see VOLATILE_KEYS)."""
+    if isinstance(obj, dict):
+        return {k: strip_volatile(v) for k, v in obj.items() if k not in VOLATILE_KEYS}
+    if isinstance(obj, (list, tuple)):
+        return [strip_volatile(v) for v in obj]
+    return obj
+
+
+def canonical_json(obj: Any) -> str:
+    """Stable JSON text: volatile keys removed, sorted keys, compact separators."""
+    return json.dumps(strip_volatile(obj), sort_keys=True, separators=(',', ':'), ensure_ascii=False, default=str)
+
+
+def pipeline_is_deterministic(ctx: FilterContext) -> bool:
+    """True when every filter that ran is declared deterministic (vlm_probe is not)."""
+    return all(FILTERS[t['filter']].deterministic for t in ctx.trace if t['filter'] in FILTERS)
+
+
+def content_fingerprint(ctx: FilterContext) -> str:
+    """sha256 over the canonical screen model without timing/cache fields.
+
+    Same image name + same pixels + same -vf chain + same engines => same fingerprint,
+    whatever the run time, CPU count, cache state or PYTHONHASHSEED.
+    """
+    return hashlib.sha256(canonical_json(to_canonical_dict(ctx)).encode('utf-8')).hexdigest()
+
+
+def query_canonical(ctx: FilterContext, selector: str, canonical: bool = False) -> str:
     """Bounded targeted query over canonical artifacts (e.g. 'P0', 'W1', 'K0', 'ambiguities', 'vision_complement', 'ocr', 'ui_diff')."""
     sel = selector.strip()
     if sel.upper().startswith('P') and sel[1:].isdigit():
@@ -1214,6 +1246,8 @@ def query_canonical(ctx: FilterContext, selector: str) -> str:
         e = next((x for x in tr if x['track'] == sel.upper()), None)
         if not e:
             raise FilterDeny(f'track {sel!r} not found (run ui_diff first)')
+        if canonical:
+            return json.dumps(strip_volatile(e), indent=2, ensure_ascii=False, sort_keys=True, default=str)
         return json.dumps(e, indent=2, ensure_ascii=False)
 
     if sel.lower() == 'ambiguities':
@@ -1241,6 +1275,9 @@ def query_canonical(ctx: FilterContext, selector: str) -> str:
         ])
 
     if sel.lower() in ctx.artifacts:
+        if canonical:
+            art = strip_volatile(ctx.artifacts[sel.lower()])
+            return json.dumps(art, indent=2, ensure_ascii=False, sort_keys=True, default=str)[:6000]
         return json.dumps(ctx.artifacts[sel.lower()], indent=2, ensure_ascii=False)[:6000]
     raise FilterDeny(
         f'unknown selector {selector!r}; use P<n>, W<n>, K<n>, ambiguities, vision_complement, or artifact key'
@@ -1646,14 +1683,31 @@ def format_vision_complement(entries: list[dict]) -> list[str]:
     return lines
 
 
-def format_pipeline_report(ctx: FilterContext, max_chars: int = 6500, ocr_limit: int = 25) -> str:
-    total_ms = round(sum(t['ms'] for t in ctx.trace), 2)
-    chain = ' -> '.join(f'{t["filter"]}({t["ms"]}ms)' for t in ctx.trace)
+def format_pipeline_report(
+    ctx: FilterContext,
+    max_chars: int = 6500,
+    ocr_limit: int = 25,
+    canonical: bool = False,
+) -> str:
+    """Compact text report. `canonical=True` drops timings and adds a FINGERPRINT line,
+    so the same image + chain gives a byte-identical report on every run."""
+    if canonical:
+        chain = ' -> '.join(t['filter'] for t in ctx.trace)
+        pipeline_line = f'PIPELINE: {chain}'
+    else:
+        total_ms = round(sum(t['ms'] for t in ctx.trace), 2)
+        chain = ' -> '.join(f'{t["filter"]}({t["ms"]}ms)' for t in ctx.trace)
+        pipeline_line = f'PIPELINE ({total_ms}ms): {chain}'
     out = [
         f'FLOWSIGHT SCREEN v1 | {ctx.source_name} ({ctx.full_w}x{ctx.full_h}) | scope={ctx.global_bbox} | SHA256={ctx.source_sha256[:16]}',
-        f'PIPELINE ({total_ms}ms): {chain}',
-        'Coordinates: origin top-left (0,0); x right, y down; bboxes [x0,y0,x1,y1) EXCLUSIVE; click=(cx,cy). Local W-IDs are per-frame only.',
+        pipeline_line,
     ]
+    if canonical:
+        det = 'yes' if pipeline_is_deterministic(ctx) else 'no (chain includes a nondeterministic filter)'
+        out.append(f'FINGERPRINT: content_sha256={content_fingerprint(ctx)} deterministic={det}')
+    out.append(
+        'Coordinates: origin top-left (0,0); x right, y down; bboxes [x0,y0,x1,y1) EXCLUSIVE; click=(cx,cy). Local W-IDs are per-frame only.'
+    )
 
     if 'theme' in ctx.artifacts:
         th = ctx.artifacts['theme']
@@ -1742,7 +1796,8 @@ def format_pipeline_report(ctx: FilterContext, max_chars: int = 6500, ocr_limit:
             lim = max(1, min(400, int(ocr_limit)))
             out.append(
                 f'OCR: status={st} engine={oc.get("engine")} lang={oc.get("lang")} '
-                f'scale={oc.get("confidence_scale")} items={len(items)} ({oc.get("elapsed_ms")}ms):'
+                f'scale={oc.get("confidence_scale")} items={len(items)}'
+                + (':' if canonical else f' ({oc.get("elapsed_ms")}ms):')
             )
             for ln in items[:lim]:
                 out.append(f'  {ln["id"]:<3s} [{ln["status"]}] bbox={ln["bbox"]} conf={ln["confidence"]} text={ln["text"]!r}')
@@ -1885,6 +1940,9 @@ def main(argv=None) -> int:
                    help='Override OCR backend when ocr filter is used')
     p.add_argument('--one-shot', action='store_true',
                    help='Single-call full-screen preset: theme,layout,controls,ocr(zig if built),ui_map with max_chars>=16000 and ocr_limit>=150')
+    p.add_argument('--canonical', action='store_true',
+                   help='Deterministic output: no timings or cache flags, plus content_sha256 fingerprint '
+                        '(same image + chain => byte-identical report/JSON)')
     p.add_argument('--filters', action='store_true', help='List available filters and exit')
     p.add_argument('--enable-vlm', action='store_true', help='Opt-in enable crop-only vlm_probe (or set FLOWSIGHT_VLM_ENABLED=1)')
     p.add_argument('--vlm-url', default=None, help='OpenAI-compatible VLM endpoint URL (or FLOWSIGHT_VLM_URL)')
@@ -1929,9 +1987,15 @@ def main(argv=None) -> int:
             }
             if 'ocr' in ctx.artifacts or 'controls' in ctx.artifacts:
                 payload['vision_complement'] = vision_complement(ctx)
-            print(json.dumps(payload, indent=2, ensure_ascii=False))
+            payload['content_sha256'] = content_fingerprint(ctx)
+            payload['deterministic'] = pipeline_is_deterministic(ctx)
+            if args.canonical:
+                payload = strip_volatile(payload)
+                print(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True, default=str))
+            else:
+                print(json.dumps(payload, indent=2, ensure_ascii=False))
         else:
-            print(format_pipeline_report(ctx, max_chars=max_chars, ocr_limit=ocr_limit))
+            print(format_pipeline_report(ctx, max_chars=max_chars, ocr_limit=ocr_limit, canonical=args.canonical))
         return 0
     except (FilterDeny, fb.BlocksDeny, OSError) as e:
         print(f'DENY {e}', file=sys.stderr)

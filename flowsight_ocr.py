@@ -688,7 +688,8 @@ def _run_zig_ocr(
         detail = '0 line(s) extracted; empty result does NOT prove absence of text'
     else:
         overall = OCR_OBSERVED if any(it['status'] == OCR_OBSERVED for it in items) else OCR_UNCERTAIN
-        detail = f'{len(items)} line(s) extracted (zig ocr_ms={data.get("ocr_ms")}); empty result does NOT prove absence of text'
+        # Timing stays in `zig_ocr_ms`; keeping it out of `detail` makes the text deterministic.
+        detail = f'{len(items)} line(s) extracted via zig shape OCR; empty result does NOT prove absence of text'
 
     return {
         'status': overall,

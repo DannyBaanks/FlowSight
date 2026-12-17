@@ -293,7 +293,9 @@ def flowsight_screen_filters() -> str:
         'Returns panels, clickable control centers (cx, cy), OCR text + associations, wireframe map, '
         'and exact global coordinates. Set one_shot=true for the single-call full-screen preset '
         '(theme,layout,controls,ocr with zig if built,ui_map; max_chars>=16000, ocr_limit>=150; ignores vf). '
-        'When ocr runs, a VISION_COMPLEMENT block lists exact crops where native vision / vlm_probe would help.'
+        'When ocr runs, a VISION_COMPLEMENT block lists exact crops where native vision / vlm_probe would help. '
+        'Set canonical=true for a deterministic report: no timings or cache flag, plus a '
+        'FINGERPRINT content_sha256 line (same image + chain => byte-identical report).'
     ),
 )
 def flowsight_screen_run(
@@ -302,6 +304,7 @@ def flowsight_screen_run(
     max_chars: int = 6500,
     ocr_limit: int = 25,
     one_shot: bool = False,
+    canonical: bool = False,
 ) -> str:
     try:
         vlm_policy, vlm_backend = fvlm.resolve_runtime_vlm_config()
@@ -318,10 +321,15 @@ def flowsight_screen_run(
             ctx = fscr.run_pipeline(image_path, vf=vf, vlm_policy=vlm_policy, vlm_backend=vlm_backend)
             _set_cached_pipeline(image_path, vf, vlm_policy, vlm_backend, ctx)
 
-        try:
-            report = fscr.format_pipeline_report(ctx, max_chars=max(500, max_chars), ocr_limit=max(1, min(400, ocr_limit)))
-        except TypeError:
-            report = fscr.format_pipeline_report(ctx, max_chars=max(500, max_chars))
+        report = fscr.format_pipeline_report(
+            ctx,
+            max_chars=max(500, max_chars),
+            ocr_limit=max(1, min(400, ocr_limit)),
+            canonical=canonical,
+        )
+        if canonical:
+            # Cache state is run-dependent, so canonical reports leave it out.
+            return report
         # Inject cache status into report header
         if report.startswith('FLOWSIGHT SCREEN v1'):
             report = report.replace('FLOWSIGHT SCREEN v1', f'FLOWSIGHT SCREEN v1 [cache={cache_status}]', 1)
@@ -337,13 +345,15 @@ def flowsight_screen_run(
         'Bounded targeted query over a screenshot pipeline result without dumping full JSON. '
         'Selectors: "P0" (panel), "W1" (local control), "K0" (persistent diff track), '
         '"ambiguities", "vision_complement" (exact crops where native vision / vlm_probe would help), '
-        '"ocr", "controls", "layout", "ui_diff", "vlm_probe".'
+        '"ocr", "controls", "layout", "ui_diff", "vlm_probe". '
+        'Set canonical=true to leave out the run-dependent cache flag.'
     ),
 )
 def flowsight_screen_query(
     image_path: str,
     selector: str,
     vf: str = 'theme,layout,controls,ocr',
+    canonical: bool = False,
 ) -> str:
     try:
         vlm_policy, vlm_backend = fvlm.resolve_runtime_vlm_config()
@@ -356,7 +366,9 @@ def flowsight_screen_query(
             ctx = fscr.run_pipeline(image_path, vf=vf, vlm_policy=vlm_policy, vlm_backend=vlm_backend)
             _set_cached_pipeline(image_path, vf, vlm_policy, vlm_backend, ctx)
 
-        result = fscr.query_canonical(ctx, selector)
+        result = fscr.query_canonical(ctx, selector, canonical=canonical)
+        if canonical:
+            return result
         # Inject cache status into result header
         if result.startswith('FLOWSIGHT'):
             result = result.replace('FLOWSIGHT', f'FLOWSIGHT [cache={cache_status}]', 1)

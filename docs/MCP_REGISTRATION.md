@@ -10,8 +10,8 @@
 4. `flowsight_stitch_blocks` — continuidad real en costuras + fusión `CROSS-SEAM` + alineación de `block_notes`.
 5. `flowsight_inspect_lossless` — modo lossless M1 (`--mode flow` / `--mode visual`).
 6. `flowsight_screen_filters` — catálogo declarativo estilo `ffmpeg -filters`.
-7. `flowsight_screen_run` — pipeline `-vf` para capturas (`theme,layout,controls,text_bands,ocr,ui_map,ui_diff,vlm_probe`). Con `one_shot=true` aplica el preset `--one-shot` en una sola llamada (OCR Zig si está compilado, `max_chars>=16000`, `ocr_limit>=150`) e ignora `vf`.
-8. `flowsight_screen_query` — consulta acotada por selector (`P0`, `W1`, `K0`, `ambiguities`, `vision_complement`/`vc`, `ocr`, `ui_diff`, `vlm_probe`).
+7. `flowsight_screen_run` — pipeline `-vf` para capturas (`theme,layout,controls,text_bands,ocr,ui_map,ui_diff,vlm_probe`). Con `one_shot=true` aplica el preset `--one-shot` en una sola llamada (OCR Zig si está compilado, `max_chars>=16000`, `ocr_limit>=150`) e ignora `vf`. Con `canonical=true` devuelve un reporte determinista sin tiempos ni marca de caché, con línea `FINGERPRINT: content_sha256=…`.
+8. `flowsight_screen_query` — consulta acotada por selector (`P0`, `W1`, `K0`, `ambiguities`, `vision_complement`/`vc`, `ocr`, `ui_diff`, `vlm_probe`). `canonical=true` quita la marca de caché y los campos de tiempo.
 9. `flowsight_log_failure` — registra un fallo confirmado por el usuario (vía `ask_user`) en el corpus privado local de **esta PC** (`~/.local/share/flowsight/private_failures/`, `0700`/`0600`, fuera de git).
 10. `flowsight_list_failures` — inspecciona fallos guardados localmente en esta PC para depuración.
 11. `flowsight_index_add` — indexa explícitamente capturas en el índice local efímero SQLite+FTS5 (`ttl_hours`, `0700`/`0600`, sin guardar píxeles).
