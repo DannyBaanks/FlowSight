@@ -1,21 +1,32 @@
 #!/usr/bin/env python3
 """Build compact FSOA v1 glyph shape atlas for FlowSight Zig Shape OCR.
 
-Renders ASCII + Spanish + UI punctuation glyphs across installed Linux UI/TUI
-fonts at multiple pixel sizes, extracts normalized 12x16 shape vectors plus
+Renders ASCII + Spanish + UI punctuation glyphs across the pinned UI/TUI fonts
+in `zig_ocr/fonts/` (or, with --system-fonts, the installed Linux fonts) at
+multiple pixel sizes, extracts normalized 12x16 shape vectors plus
 aspect ratio, relative baseline/cap vertical coordinates, and topological hole
 count (Euler/border flood-fill), deduplicates near-identical templates, and
-writes a compact binary atlas (`atlas.fsoa`).
+writes a compact binary atlas (`atlas.fsoa`) plus `atlas.manifest.json`
+(atlas sha256, font sha256s, sizes, charset and Pillow/FreeType/numpy versions).
+
+    python3 build_atlas.py              # rebuild zig_ocr/atlas.fsoa from the pinned fonts
+    python3 build_atlas.py --check      # verify the committed atlas and that a rebuild matches
+    python3 build_atlas.py --pip-pins   # Pillow/numpy pins needed for --check to compare
 """
 from __future__ import annotations
 
+import argparse
+import hashlib
+import json
 import os
 import struct
 import sys
+import tempfile
 from collections import deque
 from pathlib import Path
 
 import numpy as np
+import PIL
 from PIL import Image, ImageDraw, ImageFont
 
 GRID_W = 12
@@ -49,6 +60,67 @@ CANDIDATE_FONTS = [
 ]
 
 FONT_SIZES = [11, 12, 13, 14, 15, 16, 18]
+
+HERE = Path(__file__).resolve().parent
+FONTS_DIR = HERE / "fonts"
+DEFAULT_ATLAS = HERE / "atlas.fsoa"
+
+# Pinned fonts (files in zig_ocr/fonts/), in the exact order the atlas was first
+# built with. Order matters: deduplication keeps the first shape seen.
+# Ubuntu[wdth,wght].ttf appears twice because the old system paths Ubuntu-R.ttf
+# and Ubuntu-B.ttf were both links to that one variable font.
+PINNED_FONTS = [
+    "UbuntuSans[wdth,wght].ttf",
+    "UbuntuSansMono[wght].ttf",
+    "Ubuntu[wdth,wght].ttf",
+    "Ubuntu[wdth,wght].ttf",
+    "UbuntuMono[wght].ttf",
+    "NotoSans-Regular.ttf",
+    "NotoSans-Bold.ttf",
+    "NotoSansMono-Regular.ttf",
+    "NotoSansMono-Bold.ttf",
+    "DejaVuSans.ttf",
+    "DejaVuSans-Bold.ttf",
+    "DejaVuSansMono.ttf",
+    "DejaVuSansMono-Bold.ttf",
+    "LiberationSans-Regular.ttf",
+    "LiberationSans-Bold.ttf",
+    "LiberationMono-Regular.ttf",
+    "LiberationMono-Bold.ttf",
+]
+
+
+def sha256_file(path: str | Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def manifest_path_for(atlas_path: Path) -> Path:
+    return atlas_path.with_name(atlas_path.stem + ".manifest.json")
+
+
+def pinned_font_paths() -> list[str]:
+    missing = [n for n in dict.fromkeys(PINNED_FONTS) if not (FONTS_DIR / n).is_file()]
+    if missing:
+        raise RuntimeError(f"Pinned fonts missing from {FONTS_DIR}: {', '.join(missing)}")
+    return [str(FONTS_DIR / n) for n in PINNED_FONTS]
+
+
+def build_env() -> dict[str, str]:
+    """Library versions that change how glyphs rasterize (and so the atlas bytes)."""
+    return {
+        "pillow": PIL.__version__,
+        "freetype": str(ImageFont.core.freetype2_version),
+        "numpy": np.__version__,
+    }
+
+
+def pip_pins(manifest: dict) -> str:
+    env = manifest.get("build_env", {})
+    return f"Pillow=={env.get('pillow')} numpy=={env.get('numpy')}"
 
 
 def count_holes(mask: np.ndarray) -> int:
@@ -166,10 +238,14 @@ def measure_font_ref(font: ImageFont.FreeTypeFont) -> tuple[float, float]:
     return float(ys.min()), float(ys.max()) + 1.0
 
 
-def build_atlas(out_path: Path) -> None:
-    fonts = [p for p in CANDIDATE_FONTS if os.path.isfile(p)]
-    if not fonts:
-        raise RuntimeError("No candidate TrueType fonts found on disk")
+def build_atlas(out_path: Path, system_fonts: bool = False, quiet: bool = False) -> dict:
+    """Write the atlas and its manifest next to it; return the manifest."""
+    if system_fonts:
+        fonts = [p for p in CANDIDATE_FONTS if os.path.isfile(p)]
+        if not fonts:
+            raise RuntimeError("No candidate TrueType fonts found on disk")
+    else:
+        fonts = pinned_font_paths()
 
     by_cp: dict[int, list[dict]] = {}
     raw_count = 0
@@ -179,6 +255,8 @@ def build_atlas(out_path: Path) -> None:
             try:
                 font = ImageFont.truetype(fp, sz)
             except OSError:
+                if not system_fonts:
+                    raise
                 continue
             ref_top, ref_bot = measure_font_ref(font)
             for ch in CHARSET:
@@ -248,14 +326,97 @@ def build_atlas(out_path: Path) -> None:
             q = np.round(np.clip(t["vec"] * 256.0, -127.0, 127.0)).astype(np.int8)
             f.write(q.tobytes())
 
-    size_kb = out_path.stat().st_size / 1024.0
-    print(
-        f"Built {out_path}: {len(templates)} unique templates "
-        f"(from {raw_count} rendered across {len(fonts)} fonts x {len(FONT_SIZES)} sizes, "
-        f"{len(by_cp)} codepoints, {size_kb:.1f} KiB)"
+    font_hashes: dict[str, str] = {}
+    font_entries = []
+    for fp in fonts:
+        if fp not in font_hashes:
+            font_hashes[fp] = sha256_file(fp)
+        name = os.path.basename(fp) if not system_fonts else fp
+        font_entries.append({"file": name, "sha256": font_hashes[fp]})
+    manifest = {
+        "format": "FSOA v3",
+        "atlas_sha256": sha256_file(out_path),
+        "atlas_bytes": out_path.stat().st_size,
+        "templates": len(templates),
+        "font_source": "system" if system_fonts else "pinned",
+        "fonts": font_entries,
+        "font_sizes": FONT_SIZES,
+        "grid": [GRID_W, GRID_H],
+        "charset_sha256": hashlib.sha256(CHARSET.encode("utf-8")).hexdigest(),
+        "build_env": build_env(),
+    }
+    manifest_path_for(out_path).write_text(
+        json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8"
     )
+
+    if not quiet:
+        size_kb = out_path.stat().st_size / 1024.0
+        print(
+            f"Built {out_path}: {len(templates)} unique templates "
+            f"(from {raw_count} rendered across {len(fonts)} fonts x {len(FONT_SIZES)} sizes, "
+            f"{len(by_cp)} codepoints, {size_kb:.1f} KiB) sha256={manifest['atlas_sha256']}"
+        )
+    return manifest
+
+
+def check_atlas(atlas_path: Path = DEFAULT_ATLAS) -> int:
+    """0 = committed atlas verified and a rebuild matches it; 1 = mismatch;
+    3 = atlas and fonts match the manifest, but this machine's Pillow/FreeType/numpy
+    differ from the manifest's, so a rebuild can't be compared byte for byte."""
+    mpath = manifest_path_for(atlas_path)
+    if not atlas_path.is_file() or not mpath.is_file():
+        print(f"missing {atlas_path} or {mpath}")
+        return 1
+    manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    actual = sha256_file(atlas_path)
+    if actual != manifest.get("atlas_sha256"):
+        print(f"{atlas_path.name} does not match its manifest: {actual} != {manifest.get('atlas_sha256')}")
+        return 1
+    if manifest.get("font_source") != "pinned":
+        print("the manifest comes from a --system-fonts build; rebuild with the pinned fonts")
+        return 1
+    if [e.get("file") for e in manifest.get("fonts", [])] != PINNED_FONTS:
+        print("the manifest's font list differs from PINNED_FONTS")
+        return 1
+    for entry in manifest["fonts"]:
+        fp = FONTS_DIR / entry["file"]
+        if not fp.is_file() or sha256_file(fp) != entry.get("sha256"):
+            print(f"pinned font missing or changed: {entry['file']}")
+            return 1
+    here = build_env()
+    want = manifest.get("build_env", {})
+    diff = [f"{k} {want.get(k)} (manifest) vs {v} (here)" for k, v in here.items() if want.get(k) != v]
+    if diff:
+        print("atlas and pinned fonts match the manifest, but a rebuild can't be compared here: " + "; ".join(diff))
+        print(f"to compare, install: {pip_pins(manifest)}")
+        return 3
+    with tempfile.TemporaryDirectory() as td:
+        rebuilt = build_atlas(Path(td) / "atlas.fsoa", quiet=True)
+    if rebuilt["atlas_sha256"] != manifest["atlas_sha256"]:
+        print(
+            f"rebuild differs: {rebuilt['atlas_sha256']} ({rebuilt['templates']} templates) "
+            f"!= {manifest['atlas_sha256']} ({manifest['templates']} templates)"
+        )
+        return 1
+    print(f"atlas OK: rebuild reproduces {manifest['atlas_sha256']} ({manifest['templates']} templates)")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("out", nargs="?", type=Path, default=DEFAULT_ATLAS, help="atlas path (default zig_ocr/atlas.fsoa)")
+    ap.add_argument("--system-fonts", action="store_true", help="use installed system fonts instead of zig_ocr/fonts/")
+    ap.add_argument("--check", action="store_true", help="verify the atlas against its manifest and rebuild it to compare")
+    ap.add_argument("--pip-pins", action="store_true", help="print the Pillow/numpy pins recorded in the manifest")
+    args = ap.parse_args(argv)
+    if args.pip_pins:
+        print(pip_pins(json.loads(manifest_path_for(args.out).read_text(encoding="utf-8"))))
+        return 0
+    if args.check:
+        return check_atlas(args.out)
+    build_atlas(args.out, system_fonts=args.system_fonts)
+    return 0
 
 
 if __name__ == "__main__":
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "atlas.fsoa"
-    build_atlas(out)
+    sys.exit(main())
