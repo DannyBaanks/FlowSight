@@ -1,0 +1,402 @@
+"""Private example-based learning. Frozen MobileNet features, no class predictions."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sqlite3
+import threading
+import unicodedata
+import urllib.request
+from contextlib import closing, contextmanager
+from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image
+
+import flowsight_pixels as px
+import flowsight_relations as rel
+import flowsight_space as space
+
+REVISION = "b055c14ebe95ca2df473547484e4d447867951ed"
+SHA = "c1c513582d56afceff8516c73804e484c81c6a830712ab6d682253f4a3cd042f"
+MODEL = (
+    Path(__file__).resolve().parent / "reports/pixels-local/visual/mobilenetv2-7.onnx"
+)
+VERSION = "mobilenetv2-pool-rgb-v1"
+LOCK = threading.Lock()
+ERRORS = px.ERRORS + (cv2.error, sqlite3.Error, OverflowError, RuntimeError)
+LIMIT = 4096
+
+
+def fetch():
+    if not MODEL.exists():
+        url = f"https://huggingface.co/onnxmodelzoo/mobilenetv2-7/resolve/{REVISION}/{MODEL.name}"
+        with urllib.request.urlopen(url, timeout=90) as src:
+            data = src.read(15_000_000)
+        if hashlib.sha256(data).hexdigest() != SHA:
+            raise ValueError("invalid MobileNet model")
+        MODEL.parent.mkdir(parents=True, exist_ok=True)
+        px._write(MODEL, data)
+    model()
+    print("verified", SHA, MODEL.name)
+
+
+@lru_cache(maxsize=1)
+def model():
+    if not MODEL.exists():
+        raise ValueError("install first with python3 flowsight_memory.py fetch")
+    data = MODEL.read_bytes()
+    if hashlib.sha256(data).hexdigest() != SHA:
+        raise ValueError("MobileNet checksum mismatch")
+    # In OpenCV 5 the default engine can silently return the final classifier
+    # when requesting an intermediate feature map. Pin classic where available.
+    args = (cv2.dnn.ENGINE_CLASSIC,) if hasattr(cv2.dnn, "ENGINE_CLASSIC") else ()
+    net = cv2.dnn.readNetFromONNX(str(MODEL), *args)
+    name = next(
+        (
+            n
+            for n in net.getLayerNames()
+            if n.endswith("mobilenetv20_features_relu1_fwd")
+        ),
+        None,
+    )
+    if not name:
+        raise ValueError("missing MobileNet feature layer")
+    return net, name
+
+
+def features(patches, size):
+    images = []
+    for patch in patches:
+        rgba = patch.resize((size, size), Image.Resampling.BILINEAR)
+        images.append(
+            np.asarray(
+                Image.alpha_composite(
+                    Image.new("RGBA", rgba.size, "#808080"), rgba
+                ).convert("RGB")
+            )
+        )
+    batch = np.asarray(images, np.float32) / 255
+    batch = (batch - np.array([0.485, 0.456, 0.406], np.float32)) / np.array(
+        [0.229, 0.224, 0.225], np.float32
+    )
+    with LOCK:
+        net, layer = model()
+        net.setInput(np.ascontiguousarray(batch.transpose(0, 3, 1, 2)))
+        out = net.forward(layer).copy()
+    if (
+        out.shape != (len(images), 1280, size // 32, size // 32)
+        or not np.isfinite(out).all()
+    ):
+        raise ValueError("invalid feature map")
+    return out
+
+
+def proposals(im):
+    """Class-agnostic proposals. Deliberately accepts no label or memory."""
+    w, h = im.size
+    energy = np.linalg.norm(features([im], 448)[0], axis=0)
+    heat = cv2.resize(energy, (w, h), interpolation=cv2.INTER_LINEAR)
+    boxes = []
+    for q in (75, 88, 60, 94):
+        mask = (heat > np.percentile(energy, q)).astype(np.uint8)
+        _, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        for x, y, bw, bh, area in sorted(stats[1:].tolist(), key=lambda s: -s[4])[:3]:
+            if area < w * h * 0.008:
+                continue
+            pad = int(min(bw, bh) * 0.08)
+            a, b = max(0, x - pad), max(0, y - pad)
+            boxes.append([a, b, min(w, x + bw + pad) - a, min(h, y + bh + pad) - b])
+    edges = [
+        list(r.box) for r in rel.regions(im, 6) if r.box[2] * r.box[3] >= w * h * 0.005
+    ]
+    ordered = []
+    for i in range(max(len(boxes), len(edges))):
+        for group in (boxes, edges):
+            if i >= len(group):
+                continue
+            box = group[i]
+            if (
+                min(box[2:]) >= 8
+                and box[2] * box[3] < 0.93 * w * h
+                and all(rel.iou(box, b) < 0.75 for b in ordered)
+            ):
+                ordered.append(box)
+    return ordered[:10]
+
+
+def encode(im, boxes):
+    vectors = []
+    for i in range(0, len(boxes), 5):
+        crops = [px._crop(im, b)[1] for b in boxes[i : i + 5]]
+        block = features(crops, 224).mean(axis=(2, 3))
+        vectors.extend(
+            block / np.maximum(np.linalg.norm(block, axis=1, keepdims=True), 1e-8)
+        )
+    return np.array(vectors, dtype="<f4")
+
+
+def load(path, box):
+    im = space.read(path).image
+    if box is not None:
+        if len(box) != 4 or not all(type(n) is int for n in box) or min(box[2:]) < 8:
+            raise ValueError("box must be [x,y,width,height], minimum 8x8")
+        px._crop(im, box)
+    return px.digest(im).hex(), im.preview() if isinstance(im, px.Raster16) else im
+
+
+def folder():
+    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    return Path(
+        os.environ.get("FLOWSIGHT_VISUAL_DIR") or base / "flowsight" / "visual"
+    ).expanduser()
+
+
+@contextmanager
+def database(write=False):
+    root = folder()
+    file = root / "memory.sqlite"
+    if not write and not file.exists():
+        yield None
+        return
+    if (
+        root.is_symlink()
+        or file.is_symlink()
+        or any(
+            (p / ".git").is_file() or (p / ".git" / "HEAD").is_file()
+            for p in [root.resolve(), *root.resolve().parents]
+        )
+    ):
+        raise ValueError("use a private directory outside git")
+    if write:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == "posix" and root.stat().st_mode & 0o077:
+            raise ValueError("visual directory must be private (0700)")
+        if not file.exists():
+            try:
+                os.close(os.open(file, os.O_EXCL | os.O_CREAT | os.O_WRONLY, 0o600))
+            except FileExistsError:
+                pass
+    if os.name == "posix" and file.stat().st_mode & 0o077:
+        raise ValueError("memory must be private (0600)")
+    with (
+        closing(
+            sqlite3.connect(
+                file.resolve().as_uri() + ("?mode=rw" if write else "?mode=ro"),
+                uri=True,
+            )
+        ) as db,
+        db,
+    ):
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA trusted_schema=OFF")
+        if write:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""CREATE TABLE IF NOT EXISTS lessons(
+              id INTEGER PRIMARY KEY, label TEXT, positive INTEGER, source TEXT,
+              sha TEXT, box TEXT, scene INTEGER, encoder TEXT, created TEXT,
+              vector BLOB, withdrawn TEXT)""")
+        yield db
+
+
+def clean(name):
+    name = " ".join(unicodedata.normalize("NFC", name).casefold().split())
+    if (
+        not 1 <= len(name) <= 64
+        or not any(c.isalpha() for c in name)
+        or not all(c.isalnum() or c in " -_." for c in name)
+    ):
+        raise ValueError("expected a short noun label")
+    return name
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def learn(
+    image_path,
+    label,
+    box=None,
+    *,
+    confirmed=False,
+    scene=False,
+    positive=True,
+    source="human",
+):
+    if confirmed is not True:
+        raise ValueError("requires an explicit correction or verified annotation")
+    if scene != (box is None):
+        raise ValueError(
+            "objects need a confirmed box; scene=true only for whole scenes"
+        )
+    label = clean(label)
+    source = clean(source)
+    sha, im = load(image_path, box)
+    box = box if box is not None else [0, 0, *im.size]
+    vec = encode(im, [box])[0].tobytes()
+    key = (label, sha, json.dumps(box), scene, VERSION)
+    with database(True) as db:
+        old = db.execute(
+            "SELECT id,positive FROM lessons WHERE label=? AND sha=? AND box=? AND scene=? AND encoder=? AND withdrawn IS NULL",
+            key,
+        ).fetchone()
+        if old:
+            if bool(old["positive"]) != positive:
+                raise ValueError(f"conflict with V{old['id']}; withdraw it first")
+            return {"status": "DUPLICATE", "id": old["id"]}
+        if (
+            db.execute(
+                "SELECT count(*) FROM lessons WHERE withdrawn IS NULL"
+            ).fetchone()[0]
+            >= LIMIT
+        ):
+            raise ValueError("visual memory full")
+        cur = db.execute(
+            "INSERT INTO lessons(label,sha,box,scene,encoder,positive,source,created,vector) VALUES(?,?,?,?,?,?,?,?,?)",
+            (*key, positive, source, now(), vec),
+        )
+        return {
+            "status": "TAUGHT" if positive else "REJECTED",
+            "id": cur.lastrowid,
+            "label": label,
+            "box": box,
+            "source": source,
+        }
+
+
+def forget(memory_id, confirmed=False):
+    if not confirmed or memory_id < 1:
+        raise ValueError("confirm an explicit lesson ID")
+    if not (folder() / "memory.sqlite").exists():
+        return {"status": "NOT_FOUND"}
+    with database(True) as db:
+        updated = db.execute(
+            "UPDATE lessons SET withdrawn=?,vector=NULL WHERE id=? AND withdrawn IS NULL",
+            (now(), memory_id),
+        )
+        return {
+            "status": "WITHDRAWN" if updated.rowcount else "NOT_FOUND",
+            "id": memory_id,
+        }
+
+
+def history(memory_id=None, label="", limit=10):
+    if not 1 <= limit <= 30:
+        raise ValueError("limit 1..30")
+    if label:
+        label = clean(label)
+    with database() as db:
+        if db is None:
+            return []
+        entries = db.execute(
+            """SELECT id,label,positive,source,sha,box,scene,encoder,created,withdrawn
+            FROM lessons WHERE (? IS NULL OR id=?) AND (?='' OR label=?) ORDER BY id DESC LIMIT ?""",
+            (memory_id, memory_id, label, label, limit),
+        )
+        return [dict(row) | {"box": json.loads(row["box"])} for row in entries]
+
+
+def recall(image_path, box=None, limit=3, *, label="", propose_only=False):
+    if not 1 <= limit <= 10:
+        raise ValueError("limit 1..10")
+    if label:
+        label = clean(label)
+    if propose_only and (box is not None or label):
+        raise ValueError("blind proposals take only an image")
+    sha, im = load(image_path, box)
+    regions = proposals(im) if box is None else [box]
+    result = {"regions": regions, "hits": [], "status": "PROPOSALS"}
+    if propose_only:
+        return result
+    with database() as db:
+        rows = (
+            []
+            if db is None
+            else db.execute(
+                """SELECT * FROM lessons WHERE withdrawn IS NULL AND encoder=?
+            AND (?='' OR label=?) AND (?=0 OR scene=0) ORDER BY id LIMIT ?""",
+                (VERSION, label, label, box is not None, LIMIT),
+            ).fetchall()
+        )
+    if not rows:
+        return result | {"status": "UNKNOWN"}
+    full = [0, 0, *im.size]
+    boxes = regions + [full] if box is None else regions
+    # Previously corrected locations are useful on the original image, but
+    # never enter class-agnostic proposals, even for repeat queries.
+    if box is None:
+        for row in rows:
+            b = json.loads(row["box"])
+            if row["sha"] == sha and b not in boxes and len(boxes) < 20:
+                boxes.append(b)
+    vectors = encode(im, boxes)
+    memory = np.frombuffer(b"".join(row["vector"] for row in rows), "<f4").reshape(
+        len(rows), 1280
+    )
+    scores = np.clip(vectors @ memory.T, -1, 1)
+    hits = []
+    blocked = []
+    for name, scene in sorted({(r["label"], r["scene"]) for r in rows}):
+        pos, neg = [], []
+        for j, r in enumerate(rows):
+            if (name, scene) == (r["label"], r["scene"]):
+                (pos if r["positive"] else neg).append(j)
+        best = None
+        for i, b in enumerate(boxes):
+            if scene and b != full:
+                continue
+            j = max(pos, key=lambda k: scores[i, k]) if pos else None
+            n = max(neg, key=lambda k: scores[i, k]) if neg else None
+            score = float(scores[i, j]) if j is not None else 0
+            negative = float(scores[i, n]) if neg else 0
+            if (
+                label
+                and n is not None
+                and negative >= 0.48
+                and score < negative + 0.035
+            ):
+                blocked.append(
+                    {"id": rows[n]["id"], "box": b, "similarity": round(negative, 4)}
+                )
+            if score < 0.48 or (negative and score < negative + 0.035):
+                continue
+            if best is None or score > best["similarity"]:
+                best = {
+                    "id": rows[j]["id"],
+                    "label": name,
+                    "box": b,
+                    "scene": bool(scene),
+                    "similarity": score,
+                    "same_image": rows[j]["sha"] == sha,
+                    "against_id": None if n is None else rows[n]["id"],
+                    "against": round(negative, 4),
+                }
+        if best:
+            best["similarity"] = round(best["similarity"], 4)
+            hits.append(best)
+    result["hits"] = sorted(hits, key=lambda h: -h["similarity"])[:limit]
+    result["status"] = "HYPOTHESIS" if hits else "UNKNOWN"
+    if blocked:
+        result["counterexample"] = max(blocked, key=lambda x: x["similarity"])
+        if not hits:
+            result["status"] = "COUNTEREXAMPLE"
+    return result
+
+
+def verify(image_path, label, box=None):
+    return recall(image_path, box, 1, label=clean(label))
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["fetch"])
+    parser.parse_args()
+    fetch()

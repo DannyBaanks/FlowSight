@@ -1,0 +1,2298 @@
+[
+ {
+  "id": 526103,
+  "label": "elefante",
+  "box": [
+   100,
+   77,
+   289,
+   251
+  ],
+  "boxes": [
+   [
+    100.09,
+    77.43,
+    288.43,
+    249.69
+   ],
+   [
+    140.62,
+    408.11,
+    150.13,
+    66.6
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm9.staticflickr.com/8466/8075672344_8785868023_z.jpg",
+  "split": "test",
+  "sha256": "aa71fa226702833f76094ef8a732b7592c3227ce008f5647d3ede1bed3bb516e"
+ },
+ {
+  "id": 464872,
+  "label": "cebra",
+  "box": [
+   241,
+   163,
+   190,
+   103
+  ],
+  "boxes": [
+   [
+    241.69,
+    163.88,
+    188.79,
+    101.91
+   ],
+   [
+    388.59,
+    154.48,
+    110.31,
+    103.38
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm5.staticflickr.com/4066/4525259509_e7910cd154_z.jpg",
+  "split": "test",
+  "sha256": "99220d61e21c0a7d6c6b946659bd9286b781165189a39fc59fad977d701311e5"
+ },
+ {
+  "id": 284279,
+  "label": "ave",
+  "box": [
+   347,
+   160,
+   237,
+   241
+  ],
+  "boxes": [
+   [
+    347.94,
+    160.76,
+    235.63,
+    240.03
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm4.staticflickr.com/3680/10126016504_54ea445250_z.jpg",
+  "split": "test",
+  "sha256": "d9d5564ffa23f0b01b14413fb4d84536fbfee84f1cec3c4b09a90b1f882431df"
+ },
+ {
+  "id": 167353,
+  "label": "reloj",
+  "box": [
+   0,
+   37,
+   316,
+   603
+  ],
+  "boxes": [
+   [
+    0.0,
+    37.64,
+    315.55,
+    602.36
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm9.staticflickr.com/8022/7178592902_5974224cac_z.jpg",
+  "split": "test",
+  "sha256": "8e6737773e7548e3fc299c7dc5e255b5997c0b05e08423f016b277719e8232a0"
+ },
+ {
+  "id": 410456,
+  "label": "playa",
+  "box": null,
+  "boxes": [],
+  "license": 4,
+  "source": "http://farm9.staticflickr.com/8336/8438575589_a01a6990e2_z.jpg",
+  "split": "teach",
+  "sha256": "d2dd4d77bad4f711f6d2f1ec9359c2d35cb406030f6a42ab40f8a2d4ec5d4aa2"
+ },
+ {
+  "id": 244592,
+  "label": "cebra",
+  "box": [
+   215,
+   58,
+   285,
+   312
+  ],
+  "boxes": [
+   [
+    215.87,
+    58.65,
+    284.13,
+    311.25
+   ],
+   [
+    55.47,
+    126.07,
+    122.71,
+    140.35
+   ],
+   [
+    143.1,
+    120.4,
+    121.99,
+    136.96
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm1.staticflickr.com/23/30117391_bf7796298f_z.jpg",
+  "split": "teach",
+  "sha256": "09b8085dfe9fd2ea843bbc2a812d4f7f2e216b92a10d7e6f7fbd174a4b9aa847"
+ },
+ {
+  "id": 145591,
+  "label": "reloj",
+  "box": [
+   294,
+   49,
+   319,
+   426
+  ],
+  "boxes": [
+   [
+    294.89,
+    49.08,
+    317.49,
+    425.11
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm9.staticflickr.com/8151/7695351438_0b1c4e77c5_z.jpg",
+  "split": "teach",
+  "sha256": "6a24f1f6f25101321ee48209a2e1a554f3a8e220f27e06a757db14ab29854ea3"
+ },
+ {
+  "id": 478862,
+  "label": "avión",
+  "box": [
+   17,
+   56,
+   623,
+   311
+  ],
+  "boxes": [
+   [
+    17.05,
+    56.32,
+    622.95,
+    310.67
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm8.staticflickr.com/7138/7792356368_d20a853052_z.jpg",
+  "split": "teach",
+  "sha256": "78d97eb62d51e45b115154d82a6e56bf5dcfe4f967c74277f20df5e1532c0fba"
+ },
+ {
+  "id": 418961,
+  "label": "reloj",
+  "box": [
+   161,
+   212,
+   126,
+   152
+  ],
+  "boxes": [
+   [
+    161.2,
+    212.09,
+    125.71,
+    151.42
+   ]
+  ],
+  "license": 5,
+  "source": "http://farm3.staticflickr.com/2313/5747810152_504480afe6_z.jpg",
+  "split": "test",
+  "sha256": "6081d03d55c5a52e4cf944db4a33b85c5d10c4cde34a1bca134a3360720a78e2"
+ },
+ {
+  "id": 270705,
+  "label": "ave",
+  "box": [
+   133,
+   24,
+   234,
+   539
+  ],
+  "boxes": [
+   [
+    133.51,
+    24.77,
+    232.6,
+    538.15
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm7.staticflickr.com/6024/6009338149_c4084ec013_z.jpg",
+  "split": "test",
+  "sha256": "25d07d472c7ad54b5806f912ed770a8a86cf8164d450164af4a1b5975df38038"
+ },
+ {
+  "id": 31749,
+  "label": "reloj",
+  "box": [
+   91,
+   257,
+   182,
+   208
+  ],
+  "boxes": [
+   [
+    91.64,
+    257.56,
+    181.16,
+    206.84
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm9.staticflickr.com/8234/8515507055_1c8ed0e4d9_z.jpg",
+  "split": "test",
+  "sha256": "7fa4284ccb0f885ee85ba6d12222dabb404d8a0e3b081bbaf89148f95ccb7ca0"
+ },
+ {
+  "id": 540932,
+  "label": "playa",
+  "box": null,
+  "boxes": [],
+  "license": 6,
+  "source": "http://farm3.staticflickr.com/2874/8869631472_9fe4eaa05d_z.jpg",
+  "split": "teach",
+  "sha256": "771df6de6775a51a327e9644229cd5bb84d1790ba8c3fbb13a1e6caa9d044488"
+ },
+ {
+  "id": 174231,
+  "label": "gato",
+  "box": [
+   68,
+   180,
+   249,
+   107
+  ],
+  "boxes": [
+   [
+    68.3,
+    180.42,
+    248.24,
+    105.62
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm4.staticflickr.com/3084/3095038381_edcd831504_z.jpg",
+  "split": "test",
+  "sha256": "3d3bf4b1c4d7ef334e3af47190bb8615ecb71050702ef5a16608a122aa0fd9d8"
+ },
+ {
+  "id": 167128,
+  "label": "elefante",
+  "box": [
+   286,
+   5,
+   354,
+   416
+  ],
+  "boxes": [
+   [
+    286.91,
+    5.76,
+    353.09,
+    414.52
+   ],
+   [
+    296.5,
+    238.03,
+    162.17,
+    188.97
+   ],
+   [
+    110.1,
+    8.94,
+    288.18,
+    401.15
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm5.staticflickr.com/4017/4538485332_b7c4cb664c_z.jpg",
+  "split": "test",
+  "sha256": "35f0372aa2dca6a117e1733fbe5192584cf559bd5af8b8f9e599ef6bdef8f76b"
+ },
+ {
+  "id": 494634,
+  "label": "gato",
+  "box": [
+   1,
+   111,
+   479,
+   363
+  ],
+  "boxes": [
+   [
+    1.04,
+    111.71,
+    478.96,
+    361.81
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm1.staticflickr.com/30/65183646_11d827007f_z.jpg",
+  "split": "test",
+  "sha256": "ed95442934c1c0b0d585992e8efbdfa94dd28d664187fb35be5f1d95b7486aa9"
+ },
+ {
+  "id": 464251,
+  "label": "ave",
+  "box": [
+   136,
+   237,
+   138,
+   102
+  ],
+  "boxes": [
+   [
+    136.83,
+    237.34,
+    136.54,
+    101.39
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm4.staticflickr.com/3708/9334504979_2fca2d5f69_z.jpg",
+  "split": "test",
+  "sha256": "609bbd8b75267ff7c43847ca1df7d4d81760114f7592f8392ca136f9fe3825d7"
+ },
+ {
+  "id": 11760,
+  "label": "cebra",
+  "box": [
+   453,
+   87,
+   153,
+   332
+  ],
+  "boxes": [
+   [
+    453.65,
+    87.87,
+    151.86,
+    330.44
+   ],
+   [
+    268.9,
+    100.52,
+    119.13,
+    295.72
+   ],
+   [
+    35.26,
+    99.1,
+    180.1,
+    288.74
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm3.staticflickr.com/2477/5856512283_9abe8e859f_z.jpg",
+  "split": "test",
+  "sha256": "929474fc4adc38fbd6a392607e27ae8785488ed13676d103c5361e9091333c49"
+ },
+ {
+  "id": 530099,
+  "label": "gato",
+  "box": [
+   161,
+   179,
+   268,
+   121
+  ],
+  "boxes": [
+   [
+    161.29,
+    179.03,
+    266.94,
+    120.16
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm1.staticflickr.com/26/45673753_cb341da776_z.jpg",
+  "split": "test",
+  "sha256": "ff6dbb424b63a078204e3a6705dd73c985470692b23ce29628cd3d4964817d07"
+ },
+ {
+  "id": 138550,
+  "label": "hidrante",
+  "box": [
+   264,
+   121,
+   105,
+   223
+  ],
+  "boxes": [
+   [
+    264.49,
+    121.03,
+    103.88,
+    222.17
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm5.staticflickr.com/4122/4827465358_c700047f0d_z.jpg",
+  "split": "test",
+  "sha256": "819557b8df3fbbf27358a66aa87adaa5a4908ad95b418f50d1026b43bf9ff0a7"
+ },
+ {
+  "id": 547336,
+  "label": "hidrante",
+  "box": [
+   465,
+   161,
+   175,
+   203
+  ],
+  "boxes": [
+   [
+    465.09,
+    161.09,
+    174.91,
+    202.11
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm6.staticflickr.com/5291/5495465828_fb0bf27878_z.jpg",
+  "split": "teach",
+  "sha256": "d89167b4015b2ffb42d4bccabc87fed2de0ca2721f96140fb451b31a52ff9982"
+ },
+ {
+  "id": 220310,
+  "label": "oso de peluche",
+  "box": [
+   64,
+   26,
+   249,
+   277
+  ],
+  "boxes": [
+   [
+    64.04,
+    26.97,
+    248.32,
+    275.28
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm3.staticflickr.com/2281/2208555235_90cf7fea33_z.jpg",
+  "split": "test",
+  "sha256": "2969b052e6af353a963cad8139b95da53fb455235b80361c9a8eab2f66bd89ee"
+ },
+ {
+  "id": 164363,
+  "label": "reloj",
+  "box": [
+   58,
+   6,
+   513,
+   506
+  ],
+  "boxes": [
+   [
+    58.36,
+    6.56,
+    511.71,
+    504.92
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm8.staticflickr.com/7302/8719895313_9dca41af72_z.jpg",
+  "split": "teach",
+  "sha256": "8c74b5f85f86940b3909c7c52bbc1b33be2a3dbdcceb2c3cdcb97090e378ad48"
+ },
+ {
+  "id": 166259,
+  "label": "ave",
+  "box": [
+   294,
+   148,
+   112,
+   190
+  ],
+  "boxes": [
+   [
+    233.66,
+    179.23,
+    72.39,
+    132.86
+   ],
+   [
+    294.72,
+    148.21,
+    111.25,
+    189.27
+   ],
+   [
+    155.19,
+    165.29,
+    78.97,
+    134.07
+   ],
+   [
+    287.4,
+    180.74,
+    48.69,
+    121.82
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm4.staticflickr.com/3795/9520522544_11c058a88b_z.jpg",
+  "split": "test",
+  "sha256": "ae0cf5374adfa2c78f50e5fc58b51a18e8db2285f00912c2eca6a2af204857d1"
+ },
+ {
+  "id": 204871,
+  "label": "hidrante",
+  "box": [
+   122,
+   46,
+   413,
+   557
+  ],
+  "boxes": [
+   [
+    122.4,
+    46.78,
+    411.71,
+    555.68
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm9.staticflickr.com/8352/8301686238_c8f6ee0544_z.jpg",
+  "split": "teach",
+  "sha256": "f471e48c808ea689a1e3a4a1214bc03e81a95195146b0c42601dbd6eaa006c89"
+ },
+ {
+  "id": 414795,
+  "label": "elefante",
+  "box": [
+   77,
+   265,
+   213,
+   103
+  ],
+  "boxes": [
+   [
+    77.11,
+    265.29,
+    212.58,
+    101.78
+   ],
+   [
+    618.14,
+    154.44,
+    21.86,
+    37.48
+   ],
+   [
+    130.52,
+    189.84,
+    147.77,
+    79.82
+   ],
+   [
+    252.4,
+    240.54,
+    174.75,
+    88.45
+   ],
+   [
+    329.73,
+    216.94,
+    158.26,
+    75.76
+   ],
+   [
+    416.13,
+    287.77,
+    190.91,
+    119.13
+   ],
+   [
+    270.57,
+    312.69,
+    157.82,
+    94.95
+   ],
+   [
+    419.12,
+    390.7,
+    103.81,
+    78.76
+   ],
+   [
+    1.08,
+    360.27,
+    196.31,
+    76.58
+   ],
+   [
+    441.98,
+    46.36,
+    50.06,
+    44.89
+   ],
+   [
+    427.11,
+    137.94,
+    116.0,
+    54.35
+   ],
+   [
+    386.73,
+    63.24,
+    32.17,
+    22.82
+   ],
+   [
+    336.7,
+    93.55,
+    72.13,
+    56.42
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm1.staticflickr.com/69/221842206_28bfc63fc8_z.jpg",
+  "split": "test",
+  "sha256": "8d3945f3c30be9a21aed6e9808f39e74a46bb20198f7bd29e24f4279e716af1e"
+ },
+ {
+  "id": 76261,
+  "label": "montaña",
+  "box": null,
+  "boxes": [],
+  "license": 1,
+  "source": "http://farm4.staticflickr.com/3009/2995507156_ba5fe7b7b2_z.jpg",
+  "split": "test",
+  "sha256": "1deb0314100d7cfc662279990610fd896e91b7c621588474f01e83bfd1ef617d"
+ },
+ {
+  "id": 364557,
+  "label": "playa",
+  "box": null,
+  "boxes": [],
+  "license": 3,
+  "source": "http://farm9.staticflickr.com/8038/8011955871_015c8bc49c_z.jpg",
+  "split": "test",
+  "sha256": "1a3a46c600bf9433beb16f8c87c6795cd3988b43f184407afd2bcb6a18dbaef2"
+ },
+ {
+  "id": 489046,
+  "label": "ave",
+  "box": [
+   400,
+   168,
+   87,
+   141
+  ],
+  "boxes": [
+   [
+    400.2,
+    168.62,
+    86.22,
+    139.63
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm3.staticflickr.com/2858/9341822354_c9f332cc5d_z.jpg",
+  "split": "test",
+  "sha256": "5f1a463763552b2d550723e95c97df3975378ae08edfbadaadd628caec70e955"
+ },
+ {
+  "id": 402519,
+  "label": "ave",
+  "box": [
+   282,
+   186,
+   76,
+   212
+  ],
+  "boxes": [
+   [
+    282.83,
+    186.41,
+    74.38,
+    211.21
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm4.staticflickr.com/3715/9727163248_621d1ded0b_z.jpg",
+  "split": "test",
+  "sha256": "67a26f7ec2001238cb1819aff95422ba7b57c6973cef05f60faab97d7c308e2e"
+ },
+ {
+  "id": 98520,
+  "label": "avión",
+  "box": [
+   85,
+   129,
+   531,
+   157
+  ],
+  "boxes": [
+   [
+    85.21,
+    129.44,
+    530.7,
+    156.4
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm6.staticflickr.com/5294/5421886681_374e0eb709_z.jpg",
+  "split": "teach",
+  "sha256": "46b8058fa3e9be1961538025e4e94df3865256c03d144b938963c8410d8e5035"
+ },
+ {
+  "id": 326542,
+  "label": "montaña",
+  "box": null,
+  "boxes": [],
+  "license": 4,
+  "source": "http://farm4.staticflickr.com/3343/3451646252_bf663fdb0d_z.jpg",
+  "split": "test",
+  "sha256": "3cd68172a203646eed9bc2d6146a99e1a2ca8b47ac453a266b69412d79b321d2"
+ },
+ {
+  "id": 16451,
+  "label": "playa",
+  "box": null,
+  "boxes": [],
+  "license": 3,
+  "source": "http://farm8.staticflickr.com/7460/9050893513_1fb9508000_z.jpg",
+  "split": "teach",
+  "sha256": "83fade2162445d292c33005ad31d9ad05de5a4691489b0762bc81ec401cb2cbc"
+ },
+ {
+  "id": 576052,
+  "label": "montaña",
+  "box": null,
+  "boxes": [],
+  "license": 1,
+  "source": "http://farm5.staticflickr.com/4151/5092636840_353c2d56f9_z.jpg",
+  "split": "teach",
+  "sha256": "bcd2855bf9a530b8b0ab52345abb01acaeffa69c3516aed8722c84b7769f61bc"
+ },
+ {
+  "id": 214205,
+  "label": "avión",
+  "box": [
+   252,
+   311,
+   153,
+   49
+  ],
+  "boxes": [
+   [
+    252.24,
+    311.18,
+    152.14,
+    48.69
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm7.staticflickr.com/6105/6349058853_36de894aa1_z.jpg",
+  "split": "test",
+  "sha256": "20470118cd1429a1b81bb88fdf9289e21f936e1ce5d717ea1b353dc12072978d"
+ },
+ {
+  "id": 561009,
+  "label": "ave",
+  "box": [
+   241,
+   154,
+   159,
+   269
+  ],
+  "boxes": [
+   [
+    241.51,
+    154.5,
+    157.94,
+    268.14
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm6.staticflickr.com/5541/10086506303_9809ea78c0_z.jpg",
+  "split": "teach",
+  "sha256": "3022d69235206da97e4b36ed46475845ee65065c2029e277ced764d16330bf4c"
+ },
+ {
+  "id": 171050,
+  "label": "hidrante",
+  "box": [
+   174,
+   251,
+   297,
+   382
+  ],
+  "boxes": [
+   [
+    174.02,
+    251.45,
+    296.27,
+    381.12
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm3.staticflickr.com/2574/4020620800_983b91a6f1_z.jpg",
+  "split": "test",
+  "sha256": "c59dd6ad87ee3b90d45de70c720429efb654af6b450c337b145265e6e6e2fc93"
+ },
+ {
+  "id": 331075,
+  "label": "playa",
+  "box": null,
+  "boxes": [],
+  "license": 4,
+  "source": "http://farm4.staticflickr.com/3790/9178299324_d12a3582e0_z.jpg",
+  "split": "teach",
+  "sha256": "f9a0c8e0050fa38bb4fd0a7d3007e0ff5def7cea1c67a9a70ae80c6256d9a549"
+ },
+ {
+  "id": 93965,
+  "label": "cebra",
+  "box": [
+   57,
+   94,
+   374,
+   330
+  ],
+  "boxes": [
+   [
+    57.38,
+    94.27,
+    372.98,
+    328.92
+   ],
+   [
+    421.06,
+    44.31,
+    130.55,
+    174.53
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm4.staticflickr.com/3739/9384480599_8353cbf7b6_z.jpg",
+  "split": "teach",
+  "sha256": "a790e90c2281b7bce7881af546bc4e4e79bd5858df8a316000fac86944bd67c8"
+ },
+ {
+  "id": 3255,
+  "label": "montaña",
+  "box": null,
+  "boxes": [],
+  "license": 3,
+  "source": "http://farm6.staticflickr.com/5331/7051419219_a6d3417b0c_z.jpg",
+  "split": "teach",
+  "sha256": "c075f51a798e65d23e1c65a3fcc7736aeae4e03fbdd126f6d6b82cb07957d28b"
+ },
+ {
+  "id": 464824,
+  "label": "hidrante",
+  "box": [
+   230,
+   262,
+   79,
+   90
+  ],
+  "boxes": [
+   [
+    230.04,
+    262.61,
+    78.42,
+    88.68
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm3.staticflickr.com/2886/9474428857_7f6880c660_z.jpg",
+  "split": "teach",
+  "sha256": "6e88bef9ae20e5146c0537e39b0195f62681b5d4248df7c48d5635495fdac7aa"
+ },
+ {
+  "id": 512985,
+  "label": "playa",
+  "box": null,
+  "boxes": [],
+  "license": 3,
+  "source": "http://farm1.staticflickr.com/38/84192146_8d1119bfed_z.jpg",
+  "split": "test",
+  "sha256": "3a987fb6acc3d4f360cb097f1c715a7115ebca5f0023f01382e90f62fcc55058"
+ },
+ {
+  "id": 499768,
+  "label": "hidrante",
+  "box": [
+   242,
+   22,
+   102,
+   221
+  ],
+  "boxes": [
+   [
+    242.25,
+    22.11,
+    101.49,
+    220.23
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm2.staticflickr.com/1212/1463670693_c822bbd9e0_z.jpg",
+  "split": "test",
+  "sha256": "8570324bcf64969f77f938941778a8fc69ec5a8943f0945511ce4ab09bce5a3a"
+ },
+ {
+  "id": 12670,
+  "label": "oso de peluche",
+  "box": [
+   301,
+   212,
+   91,
+   137
+  ],
+  "boxes": [
+   [
+    301.72,
+    212.37,
+    89.43,
+    136.58
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm5.staticflickr.com/4144/5072551441_fd302a2c44_z.jpg",
+  "split": "test",
+  "sha256": "00c989b165bdde8eb54cbe7d1fcfb0ae7b2ac7f5f23d83baea723e7d2acf7099"
+ },
+ {
+  "id": 109900,
+  "label": "avión",
+  "box": [
+   105,
+   136,
+   283,
+   97
+  ],
+  "boxes": [
+   [
+    105.42,
+    136.68,
+    282.28,
+    95.41
+   ],
+   [
+    0.0,
+    135.11,
+    114.12,
+    36.6
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm8.staticflickr.com/7147/6541724635_02a7d2572f_z.jpg",
+  "split": "test",
+  "sha256": "72ea2b53ec449ad79e309dadae27b80e58fa25d64579799e90a3d2a790b3421b"
+ },
+ {
+  "id": 501523,
+  "label": "gato",
+  "box": [
+   208,
+   112,
+   290,
+   287
+  ],
+  "boxes": [
+   [
+    208.52,
+    112.52,
+    289.03,
+    285.93
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm3.staticflickr.com/2366/2120032404_e952360121_z.jpg",
+  "split": "teach",
+  "sha256": "4607dff7471059b8243710e1eac998a4e0899d414d903dfcfa103a252339e99f"
+ },
+ {
+  "id": 113403,
+  "label": "oso de peluche",
+  "box": [
+   248,
+   96,
+   207,
+   238
+  ],
+  "boxes": [
+   [
+    248.3,
+    96.99,
+    205.74,
+    236.14
+   ],
+   [
+    47.63,
+    98.31,
+    243.24,
+    215.87
+   ],
+   [
+    423.13,
+    155.58,
+    141.91,
+    185.53
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm3.staticflickr.com/2613/3713015524_bac439d1e6_z.jpg",
+  "split": "teach",
+  "sha256": "ff974f9495b64648225c9c6fc2d13e642fec69033aa46a524596cb77c5a02224"
+ },
+ {
+  "id": 376442,
+  "label": "oso de peluche",
+  "box": [
+   169,
+   375,
+   100,
+   139
+  ],
+  "boxes": [
+   [
+    169.33,
+    375.96,
+    99.01,
+    137.76
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm4.staticflickr.com/3159/2973910210_91fbb8bc61_z.jpg",
+  "split": "test",
+  "sha256": "555d3137e46d077dd13ca8aed3e80cda8333470abf5159fd7189ff3eafc0bdb7"
+ },
+ {
+  "id": 126107,
+  "label": "ave",
+  "box": [
+   224,
+   16,
+   415,
+   235
+  ],
+  "boxes": [
+   [
+    224.89,
+    16.82,
+    414.0,
+    234.0
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm1.staticflickr.com/42/100911501_005e4d3aa8_z.jpg",
+  "split": "teach",
+  "sha256": "deb91b4988babf28cc289521d785b3f4c4e3ae03c50f946ec5a8420484b514d3"
+ },
+ {
+  "id": 175443,
+  "label": "oso de peluche",
+  "box": [
+   123,
+   255,
+   241,
+   315
+  ],
+  "boxes": [
+   [
+    123.69,
+    255.56,
+    240.18,
+    313.53
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm4.staticflickr.com/3132/3105523013_9115f142fa_z.jpg",
+  "split": "teach",
+  "sha256": "a4de35a8792c8a53681720f87baa92ab42d8e2e78894a17c764209f65b58a868"
+ },
+ {
+  "id": 156292,
+  "label": "reloj",
+  "box": [
+   133,
+   241,
+   139,
+   132
+  ],
+  "boxes": [
+   [
+    133.75,
+    241.62,
+    138.07,
+    130.87
+   ],
+   [
+    277.56,
+    244.48,
+    62.08,
+    58.27
+   ],
+   [
+    66.2,
+    243.95,
+    62.08,
+    59.15
+   ],
+   [
+    58.86,
+    306.2,
+    68.03,
+    66.67
+   ],
+   [
+    143.82,
+    394.07,
+    126.56,
+    122.24
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm9.staticflickr.com/8032/7985089105_9dcf1a314e_z.jpg",
+  "split": "teach",
+  "sha256": "0d54e1fa3bf3de937c56321dcf4f4a8ca1c9af6a939133cb4552483a66dcbaac"
+ },
+ {
+  "id": 347456,
+  "label": "elefante",
+  "box": [
+   461,
+   144,
+   162,
+   139
+  ],
+  "boxes": [
+   [
+    384.69,
+    199.98,
+    118.04,
+    88.19
+   ],
+   [
+    461.76,
+    144.48,
+    161.1,
+    138.18
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm6.staticflickr.com/5308/5885294408_015bb70d70_z.jpg",
+  "split": "test",
+  "sha256": "d659d5290cba92c3de51d56e29e513af34f87ece358ac4919c93861f2be6f2bf"
+ },
+ {
+  "id": 286660,
+  "label": "oso de peluche",
+  "box": [
+   6,
+   85,
+   245,
+   415
+  ],
+  "boxes": [
+   [
+    6.33,
+    85.13,
+    244.1,
+    414.87
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm1.staticflickr.com/94/214481589_e79080ac2f_z.jpg",
+  "split": "teach",
+  "sha256": "204205d709fa060618d1f0d8e7e144de4eb7156759abaced1fb11e809de7c90b"
+ },
+ {
+  "id": 355677,
+  "label": "playa",
+  "box": null,
+  "boxes": [],
+  "license": 5,
+  "source": "http://farm9.staticflickr.com/8405/8709332006_108a44369c_z.jpg",
+  "split": "test",
+  "sha256": "cfed285fe730e7db7923cd9324607af6474df4ac71fae66b9cec5e0b7002293f"
+ },
+ {
+  "id": 355169,
+  "label": "reloj",
+  "box": [
+   241,
+   105,
+   76,
+   90
+  ],
+  "boxes": [
+   [
+    241.08,
+    105.41,
+    75.68,
+    88.64
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm8.staticflickr.com/7160/6602610383_1aac075f98_z.jpg",
+  "split": "teach",
+  "sha256": "7efa0615a6a69f03ca08a25c9fdc4fcc840fbf517eb51ad6672c2cc79040e0a9"
+ },
+ {
+  "id": 552902,
+  "label": "cebra",
+  "box": [
+   129,
+   106,
+   333,
+   209
+  ],
+  "boxes": [
+   [
+    129.82,
+    106.62,
+    331.56,
+    207.53
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm9.staticflickr.com/8538/8603855827_320e7fbb3c_z.jpg",
+  "split": "test",
+  "sha256": "ecae0002c2e7c82e63a47c377d92d05a9d340dbe283e2c4a0fdfe21627e77885"
+ },
+ {
+  "id": 320632,
+  "label": "cebra",
+  "box": [
+   4,
+   111,
+   636,
+   365
+  ],
+  "boxes": [
+   [
+    4.32,
+    111.89,
+    635.68,
+    363.25
+   ],
+   [
+    0.0,
+    56.25,
+    550.73,
+    423.75
+   ],
+   [
+    520.9,
+    139.91,
+    93.63,
+    122.69
+   ],
+   [
+    240.54,
+    46.28,
+    171.81,
+    188.99
+   ],
+   [
+    144.11,
+    92.91,
+    136.52,
+    85.6
+   ],
+   [
+    0.0,
+    111.36,
+    105.95,
+    108.52
+   ]
+  ],
+  "license": 5,
+  "source": "http://farm4.staticflickr.com/3729/8892244724_b080d12e4c_z.jpg",
+  "split": "test",
+  "sha256": "24ccd8f02cf63428b50a2a874ca118d1fde420fe0ae0ef0f5475dae2d8d572b3"
+ },
+ {
+  "id": 289741,
+  "label": "playa",
+  "box": null,
+  "boxes": [],
+  "license": 3,
+  "source": "http://farm3.staticflickr.com/2028/1719310646_379f3e7e0a_z.jpg",
+  "split": "test",
+  "sha256": "7f584cfba532b05007132380b4b0a2160f65f4023e0deed79776915005581905"
+ },
+ {
+  "id": 208208,
+  "label": "avión",
+  "box": [
+   267,
+   0,
+   373,
+   242
+  ],
+  "boxes": [
+   [
+    267.38,
+    0.72,
+    372.62,
+    240.53
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm1.staticflickr.com/64/159120542_c06da3c4cc_z.jpg",
+  "split": "test",
+  "sha256": "1df85ecd80d70c0e82089f2b9badcf4d8cfde414c5d005bcc6d3ef05d5fc44cc"
+ },
+ {
+  "id": 321333,
+  "label": "oso de peluche",
+  "box": [
+   138,
+   197,
+   231,
+   196
+  ],
+  "boxes": [
+   [
+    138.88,
+    197.34,
+    229.72,
+    194.78
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm9.staticflickr.com/8449/8028181027_7fbb4afcb0_z.jpg",
+  "split": "teach",
+  "sha256": "9c8eabf8fffdaa70aac997b49e6b571671a34098581069edaba4c19da0d98fe0"
+ },
+ {
+  "id": 537964,
+  "label": "hidrante",
+  "box": [
+   48,
+   16,
+   169,
+   385
+  ],
+  "boxes": [
+   [
+    48.67,
+    16.65,
+    167.89,
+    383.8
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm3.staticflickr.com/2799/4360903003_32fc3de643_z.jpg",
+  "split": "test",
+  "sha256": "4d335e04f5873c0040fb8001577e0588ab942355b4e1a017cf552c9dc7494736"
+ },
+ {
+  "id": 496597,
+  "label": "montaña",
+  "box": null,
+  "boxes": [],
+  "license": 2,
+  "source": "http://farm1.staticflickr.com/13/17628487_34eaa0e0a8_z.jpg",
+  "split": "test",
+  "sha256": "71c2330672d35492adeeeb8791254fc5e230126bafe53ef96cd9c128fff1c322"
+ },
+ {
+  "id": 13774,
+  "label": "playa",
+  "box": null,
+  "boxes": [],
+  "license": 5,
+  "source": "http://farm8.staticflickr.com/7167/6837122127_de8b1f8d77_z.jpg",
+  "split": "test",
+  "sha256": "d4a83955582202cd1c3586807245cec71bb38c856eee74d452c1ca752eed8655"
+ },
+ {
+  "id": 28993,
+  "label": "hidrante",
+  "box": [
+   288,
+   220,
+   163,
+   384
+  ],
+  "boxes": [
+   [
+    288.89,
+    220.56,
+    161.55,
+    383.36
+   ],
+   [
+    152.29,
+    240.08,
+    95.22,
+    241.48
+   ],
+   [
+    238.08,
+    237.76,
+    92.49,
+    299.27
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm6.staticflickr.com/5006/5355925412_5e33918131_z.jpg",
+  "split": "teach",
+  "sha256": "9d582d15dc1a53b419f8c32253d4eb1bbe0fa20ada973e4d24e72af55b880a83"
+ },
+ {
+  "id": 35963,
+  "label": "oso de peluche",
+  "box": [
+   166,
+   147,
+   175,
+   191
+  ],
+  "boxes": [
+   [
+    166.83,
+    147.9,
+    174.02,
+    189.84
+   ],
+   [
+    275.79,
+    183.98,
+    120.46,
+    137.4
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm9.staticflickr.com/8468/8362875916_3622526977_z.jpg",
+  "split": "test",
+  "sha256": "4ccc0b243ad62dde6d6500eb86f7a670f631302bb97d0e5bebd92f1d784d456b"
+ },
+ {
+  "id": 535156,
+  "label": "elefante",
+  "box": [
+   133,
+   50,
+   399,
+   389
+  ],
+  "boxes": [
+   [
+    133.61,
+    50.2,
+    397.43,
+    388.37
+   ],
+   [
+    1.13,
+    112.04,
+    197.02,
+    129.08
+   ],
+   [
+    373.63,
+    190.18,
+    195.56,
+    230.77
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm8.staticflickr.com/7077/7355684452_9f9312dc27_z.jpg",
+  "split": "teach",
+  "sha256": "24ff901415cee970585ccd0da5c13bbe2646d3a675dcbfe9e22daa281f439ee0"
+ },
+ {
+  "id": 581482,
+  "label": "reloj",
+  "box": [
+   404,
+   205,
+   105,
+   101
+  ],
+  "boxes": [
+   [
+    404.93,
+    205.18,
+    103.63,
+    100.76
+   ],
+   [
+    517.31,
+    219.18,
+    27.8,
+    99.68
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm6.staticflickr.com/5455/9400924184_7fd832cd55_z.jpg",
+  "split": "test",
+  "sha256": "746f096af1cde539f2eba4e4c16dc46e84f424dc0ba1159d9455c4ba913ef098"
+ },
+ {
+  "id": 309452,
+  "label": "ave",
+  "box": [
+   245,
+   134,
+   142,
+   341
+  ],
+  "boxes": [
+   [
+    245.65,
+    134.75,
+    140.82,
+    340.21
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm6.staticflickr.com/5523/9556185989_32d49ca90f_z.jpg",
+  "split": "teach",
+  "sha256": "1d859c4fc86ee75a33bb8c95ea3776d6cbbe5714e2b670947e1753512e31cc7c"
+ },
+ {
+  "id": 308193,
+  "label": "reloj",
+  "box": [
+   196,
+   234,
+   88,
+   93
+  ],
+  "boxes": [
+   [
+    196.04,
+    234.23,
+    87.92,
+    92.26
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm9.staticflickr.com/8217/8314308011_36551aa30b_z.jpg",
+  "split": "test",
+  "sha256": "f51c25a8261a2405f11c1cc13d415ea6983740909a589c6670fa8dc473aeaa58"
+ },
+ {
+  "id": 210099,
+  "label": "gato",
+  "box": [
+   155,
+   81,
+   230,
+   368
+  ],
+  "boxes": [
+   [
+    155.04,
+    81.79,
+    229.08,
+    366.77
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm4.staticflickr.com/3601/3430897685_6833d5914c_z.jpg",
+  "split": "test",
+  "sha256": "da15012a3f031db6565f22f7fd67a31e75904ffbe55fdd547e82b34bcc2ceb09"
+ },
+ {
+  "id": 167540,
+  "label": "avión",
+  "box": [
+   163,
+   74,
+   325,
+   258
+  ],
+  "boxes": [
+   [
+    163.9,
+    74.81,
+    323.37,
+    256.2
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm6.staticflickr.com/5220/5539796199_99928e0ed0_z.jpg",
+  "split": "test",
+  "sha256": "235c6463ff6e4fac17eb7d9754506bbfea327307308233d066143faccfeb0e96"
+ },
+ {
+  "id": 69106,
+  "label": "cebra",
+  "box": [
+   74,
+   146,
+   184,
+   128
+  ],
+  "boxes": [
+   [
+    74.76,
+    146.29,
+    182.28,
+    126.87
+   ],
+   [
+    296.87,
+    115.19,
+    137.43,
+    125.15
+   ],
+   [
+    207.16,
+    116.11,
+    102.82,
+    132.1
+   ],
+   [
+    56.66,
+    132.35,
+    132.11,
+    123.35
+   ]
+  ],
+  "license": 5,
+  "source": "http://farm4.staticflickr.com/3102/3176408320_27543b355d_z.jpg",
+  "split": "teach",
+  "sha256": "8cd75e90da41fdb33c6d810f6bd566f43f71110bb208c29e74f04c4cbbcc7f20"
+ },
+ {
+  "id": 366199,
+  "label": "gato",
+  "box": [
+   237,
+   171,
+   178,
+   82
+  ],
+  "boxes": [
+   [
+    237.01,
+    171.76,
+    177.52,
+    80.6
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm5.staticflickr.com/4101/4794594634_08a6586cc0_z.jpg",
+  "split": "test",
+  "sha256": "c72cd72547cde741effa8e956631e74b25fa6200944ffb9649866a1335a7ba8b"
+ },
+ {
+  "id": 293300,
+  "label": "elefante",
+  "box": [
+   201,
+   75,
+   274,
+   237
+  ],
+  "boxes": [
+   [
+    201.92,
+    75.24,
+    272.33,
+    235.78
+   ],
+   [
+    118.13,
+    145.88,
+    119.09,
+    139.43
+   ]
+  ],
+  "license": 5,
+  "source": "http://farm5.staticflickr.com/4150/4833528428_1d9784e8c6_z.jpg",
+  "split": "teach",
+  "sha256": "a578bd244b016d1dd4603ab7c2d5a8e9d3da423941449f6e43591547de2f8364"
+ },
+ {
+  "id": 514979,
+  "label": "elefante",
+  "box": [
+   156,
+   38,
+   335,
+   377
+  ],
+  "boxes": [
+   [
+    156.41,
+    38.38,
+    333.92,
+    376.15
+   ],
+   [
+    452.91,
+    4.86,
+    187.09,
+    407.81
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm9.staticflickr.com/8402/8986210746_5f847aa7f3_z.jpg",
+  "split": "test",
+  "sha256": "5439cbbcb8ce8f7f52f9af9bab7e503fba3180fb8991d774c039b9c9d50984ab"
+ },
+ {
+  "id": 355610,
+  "label": "oso de peluche",
+  "box": [
+   1,
+   38,
+   356,
+   385
+  ],
+  "boxes": [
+   [
+    1.92,
+    38.38,
+    355.03,
+    383.82
+   ]
+  ],
+  "license": 5,
+  "source": "http://farm3.staticflickr.com/2261/2090506037_63131f55da_z.jpg",
+  "split": "test",
+  "sha256": "2ccae45b3bcbcc5f1fc797eacdf1151e50d86187e08c2fe3b9e01efd13529c58"
+ },
+ {
+  "id": 286503,
+  "label": "elefante",
+  "box": [
+   234,
+   178,
+   292,
+   203
+  ],
+  "boxes": [
+   [
+    234.23,
+    178.61,
+    291.64,
+    201.64
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm3.staticflickr.com/2752/5806020422_c2170c73cc_z.jpg",
+  "split": "teach",
+  "sha256": "2e0dbdf43bf41ab9bcfae1b7bad2ca0eda3b17f6257fd927199debbf59b4db9f"
+ },
+ {
+  "id": 151051,
+  "label": "montaña",
+  "box": null,
+  "boxes": [],
+  "license": 1,
+  "source": "http://farm3.staticflickr.com/2763/4242680528_3eba24e5d2_z.jpg",
+  "split": "teach",
+  "sha256": "da7f044214ff627a29b11ca335b2a73bf8f7ba6f999a04f25c614679bcac544c"
+ },
+ {
+  "id": 177539,
+  "label": "playa",
+  "box": null,
+  "boxes": [],
+  "license": 3,
+  "source": "http://farm9.staticflickr.com/8127/8991833780_5eb4c6a0cf_z.jpg",
+  "split": "test",
+  "sha256": "ddf381003baccde9a9e04c298cb6f6616fa0ba52d7936c1d49aa91f5dd9a30c9"
+ },
+ {
+  "id": 348881,
+  "label": "avión",
+  "box": [
+   0,
+   1,
+   162,
+   265
+  ],
+  "boxes": [
+   [
+    0.0,
+    1.66,
+    161.6,
+    264.15
+   ],
+   [
+    0.0,
+    23.03,
+    30.65,
+    41.59
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm5.staticflickr.com/4127/5172389204_31214fdc50_z.jpg",
+  "split": "teach",
+  "sha256": "dfe178b6e9a2bf5d1d98893371f41256f51852c2f8c147f2cf0d6b7f63880c1d"
+ },
+ {
+  "id": 427649,
+  "label": "montaña",
+  "box": null,
+  "boxes": [],
+  "license": 2,
+  "source": "http://farm1.staticflickr.com/2/2976943_c1de00c050_z.jpg",
+  "split": "test",
+  "sha256": "e29d63874a4828adfae9dc8f853b5d08713fea791d4b4475532fdb6f29e38f32"
+ },
+ {
+  "id": 424551,
+  "label": "montaña",
+  "box": null,
+  "boxes": [],
+  "license": 3,
+  "source": "http://farm5.staticflickr.com/4003/4436733925_1567a76115_z.jpg",
+  "split": "teach",
+  "sha256": "da2bfe81ed00c4f51cd4755e6c44f5c6f90f264015cec8ce1955c1119022f65e"
+ },
+ {
+  "id": 543528,
+  "label": "avión",
+  "box": [
+   187,
+   83,
+   338,
+   162
+  ],
+  "boxes": [
+   [
+    187.69,
+    83.33,
+    336.53,
+    160.71
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm6.staticflickr.com/5281/5228755585_b530ba0910_z.jpg",
+  "split": "test",
+  "sha256": "085cca2ceffef27ddb775b260c281ffa03560b8ee8e722f1b5e8387bd8246065"
+ },
+ {
+  "id": 183675,
+  "label": "montaña",
+  "box": null,
+  "boxes": [],
+  "license": 1,
+  "source": "http://farm4.staticflickr.com/3101/5836249800_9e8f07b294_z.jpg",
+  "split": "test",
+  "sha256": "8426c054e2f6642692aa90364c3f5bcf987c3dae401a3caed7721375c69c4b11"
+ },
+ {
+  "id": 58655,
+  "label": "reloj",
+  "box": [
+   225,
+   133,
+   125,
+   68
+  ],
+  "boxes": [
+   [
+    225.13,
+    133.38,
+    124.73,
+    67.32
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm8.staticflickr.com/7068/6952501027_6ba4a6f86f_z.jpg",
+  "split": "test",
+  "sha256": "9784ea090eeba09ca328705b68552f091e4f2dc950119d0bdb1fdbe0d5032e31"
+ },
+ {
+  "id": 263860,
+  "label": "elefante",
+  "box": [
+   259,
+   86,
+   381,
+   340
+  ],
+  "boxes": [
+   [
+    259.3,
+    86.59,
+    380.7,
+    339.41
+   ],
+   [
+    0.0,
+    51.33,
+    307.03,
+    374.67
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm6.staticflickr.com/5045/5325266066_c61565122e_z.jpg",
+  "split": "teach",
+  "sha256": "3571da1c7c7d2ed747ec8ff5e321d0ce0a8541da385e04292cadf180867238ed"
+ },
+ {
+  "id": 357060,
+  "label": "ave",
+  "box": [
+   232,
+   164,
+   117,
+   74
+  ],
+  "boxes": [
+   [
+    232.03,
+    164.96,
+    116.17,
+    72.4
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm4.staticflickr.com/3539/3850720893_595ac515fb_z.jpg",
+  "split": "teach",
+  "sha256": "dff67d57d218192ea2d8103db63038159406952f1b577d5d0e105e915f0652cd"
+ },
+ {
+  "id": 166664,
+  "label": "elefante",
+  "box": [
+   383,
+   50,
+   176,
+   243
+  ],
+  "boxes": [
+   [
+    383.11,
+    50.7,
+    174.95,
+    241.87
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm8.staticflickr.com/7114/7548238532_a0ed74f2dd_z.jpg",
+  "split": "test",
+  "sha256": "36f607358c9e9dcd1a9c50a0cef18356d6b04d6d4924a22114b8ca1613219bdd"
+ },
+ {
+  "id": 286708,
+  "label": "gato",
+  "box": [
+   37,
+   107,
+   603,
+   343
+  ],
+  "boxes": [
+   [
+    37.08,
+    107.12,
+    602.92,
+    341.95
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm4.staticflickr.com/3349/3287512097_e5dcb9f507_z.jpg",
+  "split": "teach",
+  "sha256": "a7b888fd1076cc9816e78e96ecb94e7a346e740d578af0dcbc037319944c1bc3"
+ },
+ {
+  "id": 504439,
+  "label": "cebra",
+  "box": [
+   0,
+   1,
+   188,
+   242
+  ],
+  "boxes": [
+   [
+    291.05,
+    82.84,
+    196.59,
+    156.72
+   ],
+   [
+    0.55,
+    1.92,
+    186.63,
+    241.08
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm1.staticflickr.com/14/16049051_0d5322a3d4_z.jpg",
+  "split": "test",
+  "sha256": "79d3d8d52b53096411352e1f7b9a6e3433bb0cffa3ce595125f123de4950b2b9"
+ },
+ {
+  "id": 357941,
+  "label": "gato",
+  "box": [
+   161,
+   135,
+   240,
+   78
+  ],
+  "boxes": [
+   [
+    161.4,
+    135.78,
+    239.3,
+    76.29
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm3.staticflickr.com/2243/2254661385_3a3fc93461_z.jpg",
+  "split": "test",
+  "sha256": "21c85a68a74aa387b84e830c1e73bb37a2af76fb67f4eed9c30ef14d48dbf627"
+ },
+ {
+  "id": 42889,
+  "label": "oso de peluche",
+  "box": [
+   58,
+   49,
+   286,
+   302
+  ],
+  "boxes": [
+   [
+    58.43,
+    49.44,
+    285.39,
+    301.12
+   ]
+  ],
+  "license": 4,
+  "source": "http://farm1.staticflickr.com/32/67531548_78ffc9828d_z.jpg",
+  "split": "test",
+  "sha256": "8a5181cdf9425417913d378a6f64833e606586202e9297ad308c4c95fc38e025"
+ },
+ {
+  "id": 277584,
+  "label": "gato",
+  "box": [
+   255,
+   143,
+   211,
+   247
+  ],
+  "boxes": [
+   [
+    255.52,
+    143.28,
+    210.0,
+    246.2
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm3.staticflickr.com/2404/2240113245_411e0ed8ef_z.jpg",
+  "split": "teach",
+  "sha256": "82b88986235d8b83b74aea2716948170bf0e9c2ee17e2a86d897335bad4fc610"
+ },
+ {
+  "id": 441468,
+  "label": "hidrante",
+  "box": [
+   245,
+   368,
+   108,
+   222
+  ],
+  "boxes": [
+   [
+    245.67,
+    368.13,
+    107.09,
+    220.89
+   ]
+  ],
+  "license": 6,
+  "source": "http://farm1.staticflickr.com/134/371854469_181a9f6f66_z.jpg",
+  "split": "test",
+  "sha256": "32fe328e4e9e63511f429d3ac48e2495b6a678ee4cb823c60e1deee2d3bbeb61"
+ },
+ {
+  "id": 85823,
+  "label": "cebra",
+  "box": [
+   329,
+   0,
+   311,
+   360
+  ],
+  "boxes": [
+   [
+    149.69,
+    0.67,
+    245.64,
+    343.52
+   ],
+   [
+    329.35,
+    0.0,
+    310.19,
+    359.93
+   ],
+   [
+    0.0,
+    2.31,
+    217.36,
+    338.73
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm8.staticflickr.com/7017/6495910255_b36d4276e6_z.jpg",
+  "split": "test",
+  "sha256": "59abe2d4c7e4aa74fedee8054002db02fecc51c9d962cb7a01354c0f462f9dbe"
+ },
+ {
+  "id": 52412,
+  "label": "avión",
+  "box": [
+   0,
+   61,
+   298,
+   144
+  ],
+  "boxes": [
+   [
+    0.0,
+    61.18,
+    297.52,
+    142.97
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm5.staticflickr.com/4076/4905357035_c6c55ffb1d_z.jpg",
+  "split": "test",
+  "sha256": "e4e5f67f6ccf0dae68dd5a0ccaa3dee71169a2ec2904ca46209998e8476f4fab"
+ },
+ {
+  "id": 125850,
+  "label": "gato",
+  "box": [
+   110,
+   19,
+   470,
+   426
+  ],
+  "boxes": [
+   [
+    110.32,
+    19.09,
+    468.84,
+    425.36
+   ]
+  ],
+  "license": 3,
+  "source": "http://farm4.staticflickr.com/3267/2515169000_468ccd0f81_z.jpg",
+  "split": "teach",
+  "sha256": "51d0940c01b87029725eb725bca9865289c9b350c3bccfb35fca1747440a1857"
+ },
+ {
+  "id": 116589,
+  "label": "cebra",
+  "box": [
+   0,
+   75,
+   286,
+   300
+  ],
+  "boxes": [
+   [
+    262.42,
+    77.67,
+    193.84,
+    292.04
+   ],
+   [
+    0.0,
+    75.67,
+    285.87,
+    299.33
+   ],
+   [
+    375.59,
+    71.66,
+    124.41,
+    137.66
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm2.staticflickr.com/1209/766854152_e68f843ac4_z.jpg",
+  "split": "teach",
+  "sha256": "148d8ada1a044214d3346bab5128dea8a32509994efdd20dd73c442305545693"
+ },
+ {
+  "id": 451090,
+  "label": "montaña",
+  "box": null,
+  "boxes": [],
+  "license": 5,
+  "source": "http://farm4.staticflickr.com/3686/9404551615_6af13a75ee_z.jpg",
+  "split": "test",
+  "sha256": "05bb152e0b9079ae7aeba29569550e911e8fc6de22c5282b6b0527d73b463be0"
+ },
+ {
+  "id": 5477,
+  "label": "avión",
+  "box": [
+   9,
+   105,
+   623,
+   184
+  ],
+  "boxes": [
+   [
+    9.43,
+    105.72,
+    621.76,
+    183.15
+   ],
+   [
+    51.4,
+    249.06,
+    250.44,
+    28.09
+   ]
+  ],
+  "license": 2,
+  "source": "http://farm3.staticflickr.com/2100/5804511453_4473d4ce98_z.jpg",
+  "split": "teach",
+  "sha256": "3b3ed6a27e07126c2175d168405a9bffe60b0f03555d0ac4b33ec0788bd745f2"
+ },
+ {
+  "id": 165713,
+  "label": "hidrante",
+  "box": [
+   103,
+   139,
+   162,
+   435
+  ],
+  "boxes": [
+   [
+    103.32,
+    139.19,
+    160.72,
+    434.8
+   ]
+  ],
+  "license": 1,
+  "source": "http://farm6.staticflickr.com/5244/5247740724_6faedbe725_z.jpg",
+  "split": "test",
+  "sha256": "e58c9a477b68fc9a01a656b41202451683a608ee2629455fd881bc2252f8c22a"
+ }
+]

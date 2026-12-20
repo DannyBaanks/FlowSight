@@ -2,7 +2,7 @@
 
 > **Importante:** Este documento NO ha sido aplicado al hub global. Registrar o reiniciar `isymcp-hub.service` desconecta momentáneamente las sesiones TUI activas; hazlo solo cuando quieras activarlo.
 
-## Tools expuestas por `flowsight_mcp.py` (15 tools, solo lectura sobre imágenes/videos)
+## Tools expuestas por `flowsight_mcp.py` (21 tools, solo lectura sobre imágenes/videos)
 
 1. `flowsight_map_blocks` — partición `1920×1080` en mitades/cuartos con paleta global y error medido.
 2. `flowsight_get_block` — inspección compacta de un bloque (color + bordes Sobel + regiones).
@@ -19,6 +19,14 @@
 13. `flowsight_index_purge` — expiración o purga explícita (`expired`, `all`, `sha256`, `path_prefix`).
 14. `flowsight_timeline_scan` — percepción temporal sobre videos (`.mp4/.mkv/.webm`) o secuencias ordenadas de capturas con salto de frames estáticos y eventos con timestamp.
 15. `flowsight_recall` — recupera ejemplos RGB-D del [índice sintético local](../bench/GUIA.md#buscar-escenas-por-estructura). Con `structure_only=true` y una referencia (`like_id`, `boxes` o `image_path`) compara la geometría sin usar el color para ordenar los resultados.
+16. `visual_teach` guarda un ejemplo positivo confirmado.
+17. `visual_recall` propone zonas y busca en memoria. Con `propose_only=true` ignora la memoria.
+18. `visual_reject` guarda un falso positivo confirmado para una etiqueta y región.
+19. `visual_verify` contrasta una etiqueta con positivos y contraejemplos.
+20. `visual_forget` retira el vector indicado y preserva la procedencia.
+21. `visual_history` muestra el origen y la fecha de las correcciones.
+
+Consulta la [guía de memoria visual](../bench/GUIA.md#memoria-visual-por-correcciones) para instalar el extractor de rasgos. Se necesitan pesos locales para reconocer y enseñar. Las herramientas de escritura requieren `confirmed=true`. El cliente es responsable de comprobar el consentimiento o la anotación. La memoria se comparte entre clientes del mismo usuario del sistema que apuntan al mismo directorio.
 
 ## Activación opt-in de `vlm_probe` en MCP (apagado por defecto)
 

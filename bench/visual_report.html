@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlowSight · 100 fotos reales</title>
+<style>
+*{box-sizing:border-box}
+body{font:16px/1.45 system-ui;margin:0 auto;padding:26px 4vw 48px;background:#f5f4ed;color:#182825;max-width:1280px}
+header,.small,footer{font:600 13px/1.5 monospace;color:#265c56;letter-spacing:.04em}
+header{display:flex;justify-content:space-between;border-bottom:1px solid #91a6a0;padding-bottom:12px}
+h1{font:normal clamp(34px,4.5vw,58px)/1.07 Georgia;letter-spacing:-.035em;margin:24px 0 16px}
+h2{font:normal 30px/1.12 Georgia;margin:10px 0 18px}p{margin:10px 0;max-width:78ch}
+main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(270px,1fr);gap:24px;margin-top:17px}
+nav,.filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{margin:22px 0 0;border-top:1px solid #91a6a0;padding-top:14px}
+select,button{font:inherit;color:inherit;cursor:pointer;background:#fffef8;border:1px solid #abbcb7;padding:8px 10px;border-radius:6px;max-width:100%}
+button:hover,button:focus-visible{background:#d9eded}
+#count{min-width:72px;text-align:center}
+figure{margin:0;min-width:0}
+.stage{background:#152421;display:grid;place-items:center;min-height:310px;border-radius:8px;overflow:hidden}
+#frame{display:grid;position:relative}
+img{width:auto;height:auto;max-width:100%;max-height:57vh;display:block}
+#boxes{position:absolute;inset:0;pointer-events:none}
+.rect{position:absolute;outline:3px solid var(--line);box-shadow:0 0 0 4px #17292388}
+.filters{margin-top:12px}label{display:flex;gap:4px;align-items:center;cursor:pointer;font-size:14px}
+input{accent-color:#125b55;width:17px;height:17px}
+i{background:var(--line);display:inline-block;width:14px;height:14px;border:1px solid #14292466}
+article{padding:3px 0}dl{margin:0}dt{font-size:14px;color:#405b54;padding-top:9px;border-top:1px solid #b6c5c0}
+dd{font-weight:600;margin:3px 0 12px}footer{border-top:1px solid #91a6a0;padding-top:18px;margin-top:22px}
+small{font-size:14px;display:block;line-height:1.55;color:#405b54}a{color:inherit}
+@media(max-width:780px){main{grid-template-columns:1fr;gap:12px}.stage{min-height:180px}header{font-size:11px}select{font-size:14px}h2{font-size:26px}}
+</style>
+<header><span>FLOWSIGHT / MEMORIA VISUAL</span><span>COCO · 100 FOTOS</span></header>
+<h1>Encontrar y reconocer</h1>
+<p id="stats"></p>
+<nav>
+<select id="filter" aria-label="Conjunto de fotos">
+<option value="all">Todas las fotos</option><option value="test">Solo evaluación</option>
+<option value="teach">Ejemplos aprendidos</option><option value="miss">Falló el nombre</option>
+<option value="where">Acertó el nombre y falló la zona</option><option value="both">Acertó nombre y zona</option>
+</select>
+<select id="label" aria-label="Categoría"><option value="">Todas las categorías</option></select>
+<select id="stage" aria-label="Ejemplos por categoría"><option value="4">4 ejemplos por categoría</option><option value="1">1 ejemplo por categoría</option></select>
+<button id="prev" aria-label="Anterior">←</button><span id="count"></span><button id="next" aria-label="Siguiente">→</button>
+</nav>
+<main>
+<figure>
+<div class="stage"><div id="frame"><img id="photo" alt=""><div id="boxes"></div></div></div>
+<div class="filters">
+<label><input type="checkbox" id="truth" checked><i style="--line:#52ffaf"></i> Anotación</label>
+<label><input type="checkbox" id="guess" checked><i style="--line:#ff9255"></i> Recuperación</label>
+<label><input type="checkbox" id="blind"><i style="--line:#67caff"></i> A ciegas</label>
+<select id="top" aria-label="Número de propuestas"><option value="1">Primera</option><option value="5">Hasta 5</option><option value="10">Hasta 10</option></select>
+</div>
+</figure>
+<article><div class="small" id="ref"></div><h2 id="title"></h2><dl id="facts"></dl><small id="note"></small></article>
+</main>
+<footer>LECTURA DE LA PRUEBA</footer>
+<p>Las propuestas azules se guardaron antes de consultar las etiquetas. Una caja acierta si la intersección dividida por la unión (IoU) llega al 50 % con alguna anotación de la categoría elegida.</p>
+<small>Los paisajes usan descripciones y se evalúan a imagen completa. Una foto puede contener varias categorías. El coseno mide similitud con un ejemplo y no expresa una probabilidad. Las fotos de enseñanza quedan fuera de los aciertos de evaluación.</small>
+<script>
+const [s,rows]=/*DATA*/;
+const $=id=>document.getElementById(id);
+let active=[],idx=0;
+const pct=x=>Math.round(x*100)+'%';
+function iou([x,y,w,h],[a,b,c,d]){
+ const v=Math.max(0,Math.min(x+w,a+c)-Math.max(x,a))*Math.max(0,Math.min(y+h,b+d)-Math.max(y,b));
+ return v/(w*h+c*d-v);
+}
+function overlap(r,box){return box?Math.max(0,...r.boxes.map(b=>iou(box,b))):0}
+function hit(r){return r[$('stage').value]?.hits[0]}
+function check(r){
+ const best=hit(r);
+ if(r.split==='teach')return 'teach';
+ if(best?.label!==r.label)return 'miss';
+ if(!r.box)return 'scene';
+ return overlap(r,best.box)>=.5?'both':'where'
+}
+function draw(){
+ $('boxes').replaceChildren();
+ const r=active[idx]; if(!r)return;
+ const image=$('photo'),w=image.naturalWidth,h=image.naturalHeight;
+ function mark([x,y,bw,bh],color){
+  const item=document.createElement('div');item.className='rect';
+  item.style.cssText='--line:'+color+';left:'+100*x/w+'%;top:'+100*y/h+'%;width:'+100*bw/w+'%;height:'+100*bh/h+'%';
+  $('boxes').append(item)
+ }
+ if($('blind').checked)r.regions.slice(0,Number($('top').value)).forEach(b=>mark(b,'#67caff'));
+ if($('truth').checked)r.boxes.forEach(b=>mark(b,'#52ffaf'));
+ if($('guess').checked&&hit(r)&&!hit(r).scene)mark(hit(r).box,'#ff9255')
+}
+function show(){
+ const r=active[idx];$('count').textContent=(r?idx+1:0)+' / '+active.length;
+ $('facts').replaceChildren();$('boxes').replaceChildren();$('note').textContent='';$('ref').textContent='';
+ $('photo').hidden=!r;
+ if(!r){$('photo').removeAttribute('src');$('title').textContent='Sin fotos para estos filtros';return}
+ $('photo').onload=draw;$('photo').src=r.image;$('photo').alt=r.label;
+ $('title').textContent=r.label[0].toUpperCase()+r.label.slice(1);
+ $('ref').textContent='COCO '+r.id+' / '+(r.split==='teach'?'ENSEÑANZA':'EVALUACIÓN');
+ const add=(title,text)=>{for(const [tag,t] of [['dt',title],['dd',text]]){const node=document.createElement(tag);node.textContent=t;$('facts').append(node)}};
+ if(r.box){
+ const i=r.regions.findIndex(b=>overlap(r,b)>=.5);add('Localización antes de recibir la etiqueta',i===-1?'Ninguna propuesta acertó':'Propuesta nº '+(i+1)+' de '+r.regions.length)
+ }else add('Tipo de referencia','Escena completa');
+ const best=hit(r),trial=r[$('stage').value];
+ if(trial){
+ add('Primera hipótesis',best?best.label+' · coseno '+best.similarity.toFixed(3):'Sin evidencia');
+ if(r.box){
+ add('Solapamiento con el objeto',pct(overlap(r,best?.box)));
+ add('Con el recorte de referencia',trial.crop[0]?.label||'Sin evidencia')
+ }
+ add('Resultado',{both:'Nombre y zona correctos',where:'Nombre correcto, ubicación insuficiente',miss:'No acertó la categoría',scene:'Escena correcta'}[check(r)]);
+ $('note').textContent=trial.hits.length?'Primeras opciones en orden de similitud · '+trial.hits.map(h=>h.label).join(' / '):'';
+ }else add('Uso','Ejemplo de memoria, fuera de la evaluación');
+ if($('photo').complete)draw()
+}
+function filter(prefer){
+ const key=$('filter').value;
+ active=rows.filter(r=>(!$('label').value||r.label===$('label').value)&&(key==='all'||key===r.split||key===check(r)));
+ idx=Math.max(0,active.findIndex(r=>r.id===prefer));
+ const v='stage'+$('stage').value+'_';
+ $('stats').textContent='A ciegas, alguna propuesta cubrió el objeto en '+s.blind_top10+' de 80 fotos. Con memoria acertó la categoría en '+s[v+'top1']+' de 60 fotos. Entre los 48 objetos acertó nombre y ubicación en '+s[v+'joint']+' y reconoció '+s[v+'crop']+' al recibir la zona correcta.';
+ show()
+}
+for(const label of [...new Set(rows.map(r=>r.label))].sort())$('label').add(new Option(label,label));
+for(const id of ['stage','label','filter'])$(id).onchange=()=>filter(active[idx]?.id);
+for(const id of ['truth','guess','top','blind'])$(id).onchange=()=>{if(id==='top')$('blind').checked=true;draw()};
+function step(n){if(active.length){idx=(idx+n+active.length)%active.length;show()}}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+filter(530099);
+</script>
+</html>

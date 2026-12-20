@@ -1,4 +1,4 @@
-"""FlowSight M5 tests: Progressive Visual Index (SQLite+FTS5+TTL), Real MP4 Timeline, and MCP 14-tools E2E."""
+"""FlowSight M5 tests: Progressive Visual Index (SQLite+FTS5+TTL), Real MP4 Timeline, and MCP 21-tools E2E."""
 from __future__ import annotations
 
 import asyncio
@@ -119,7 +119,7 @@ class M5VideoTimelineTests(unittest.TestCase):
 
 
 class M5MCPStdioTests(unittest.TestCase):
-    def test_mcp_stdio_exposes_15_tools_index_recall_and_timeline(self) -> None:
+    def test_mcp_stdio_exposes_21_tools_index_recall_and_timeline(self) -> None:
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
 
@@ -142,9 +142,11 @@ class M5MCPStdioTests(unittest.TestCase):
                         await session.initialize()
                         tools = await session.list_tools()
                         names = {t.name for t in tools.tools}
-                        self.assertEqual(len(names), 15)
+                        self.assertEqual(len(names), 21)
                         for expected in (
                             'flowsight_recall',
+                            'visual_teach', 'visual_recall', 'visual_reject',
+                            'visual_verify', 'visual_forget', 'visual_history',
                             'flowsight_index_add',
                             'flowsight_index_search',
                             'flowsight_index_purge',

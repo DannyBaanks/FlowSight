@@ -458,3 +458,137 @@ evaluated 241
 | `DENY` | Revisa rutas, integridad, versión del índice, parámetros y archivos de destino. |
 
 **Trampas.** Las escenas contienen dos paneles planos de cuatro familias de formas y seis colores. Los ID incluyen ambos órdenes de profundidad. A veces la oclusión cambia la imagen. Las cajas originales incluyen partes ocultas que el detector de una foto puede perder. La invariancia a traslación y escala uniforme se aplica al vector de cajas, no al detector de regiones ni a rotaciones. La búsqueda escanea los vectores de entrenamiento en memoria. Las mediciones describen este conjunto sintético y no validan fotografías naturales.
+
+## Memoria visual por correcciones
+
+En ISyCode, adjunta una foto y pide «Usa visual_recall con propose_only=true. Dime qué zonas revisarías antes de buscar en memoria». Para la instalación inicial, desde la raíz de FlowSight ejecuta lo siguiente.
+
+```bash
+python3 -B flowsight_memory.py fetch
+```
+
+```text
+verified c1c513582d56afceff8516c73804e484c81c6a830712ab6d682253f4a3cd042f mobilenetv2-7.onnx
+```
+
+**Regla de oro.** Enseña únicamente una corrección explícita con una zona confirmada o una anotación de origen conocido. Si solo sabes que hay un ave entre los árboles, pide que te señalen la zona antes de registrarla. El cliente debe comprobar la confirmación. La marca `confirmed=true` declara que se obtuvo.
+
+El extractor local usa la activación anterior a la clasificación de [MobileNetV2](https://huggingface.co/onnxmodelzoo/mobilenetv2-7) con pesos fijos. Cada ejemplo aporta un vector de 1280 rasgos normalizados. Se busca por similitud del coseno. Las correcciones están separadas de los ejemplos RGB-D sintéticos y del registro de fallos. Los servidores ya abiertos incorporan las nuevas herramientas cuando se vuelven a iniciar.
+
+| Herramienta | Qué pedir al agente |
+|---|---|
+| `visual_recall` | Pasar `image_path` sin pistas. Con `propose_only=true` solo devuelve propuestas de activación y contornos FSR1. Sin ese parámetro compara también con la memoria y puede recuperar la ubicación conocida de una foto repetida. |
+| `visual_teach` | Registrar `image_path`, `label`, `box` y `confirmed=true`. Para una escena entera omitir la caja y usar `scene=true`. `source` identifica al origen, por defecto `human`. |
+| `visual_reject` | Mismos parámetros, indicando la etiqueta equivocada. Un negativo cercano descarta ese candidato para esa etiqueta y zona. |
+| `visual_verify` | Contrastar una etiqueta exacta y una caja opcional. Si buscas un pez, escribe la etiqueta guardada, por ejemplo `pez`. No traduce sinónimos. |
+| `visual_history` | Consultar `memory_id` numérico o `label`. Muestra procedencia, fecha UTC, SHA-256 de los píxeles, caja y estado. |
+| `visual_forget` | Retirar un ID explícito con `confirmed=true`. Se pone el vector a NULL y se conserva una ficha de auditoría. No garantiza borrado forense. |
+
+Las cajas siguen el orden `[x,y,ancho,alto]` en píxeles de la imagen decodificada, con origen arriba a la izquierda, sin aplicar rotación EXIF. El tamaño mínimo del recorte es 8×8. Si corriges una etiqueta contradictoria para la misma zona y foto, retira primero la lección equivocada. Cada pose o ejemplar distinto puede aportar un ejemplo nuevo.
+
+**Caso comprobado.** En una copia aislada de la memoria, la foto COCO 530099 recibió la hipótesis «ave» en `[191,211,126,78]`. Registramos el falso positivo y luego la caja de referencia del gato. Esta es la salida del MCP durante la corrección.
+
+```jsonl
+{"before": {"id": 31, "label": "ave", "box": [191, 211, 126, 78], "scene": false, "similarity": 0.6437, "same_image": false, "against_id": null, "against": 0}}
+{"verify_before": {"regions": [[191, 211, 126, 78]], "hits": [{"id": 31, "label": "ave", "box": [191, 211, 126, 78], "scene": false, "similarity": 0.6437, "same_image": false, "against_id": null, "against": 0}], "status": "HYPOTHESIS"}}
+{"reject": {"status": "REJECTED", "id": 41, "label": "ave", "box": [191, 211, 126, 78], "source": "coco val2017 530099 review"}}
+{"verify_after": {"regions": [[191, 211, 126, 78]], "hits": [], "status": "COUNTEREXAMPLE", "counterexample": {"id": 41, "box": [191, 211, 126, 78], "similarity": 1.0}}}
+{"teach": {"status": "TAUGHT", "id": 42, "label": "gato", "box": [161, 179, 268, 121], "source": "coco val2017 530099"}}
+{"after": {"id": 42, "label": "gato", "box": [161, 179, 268, 121], "scene": false, "similarity": 1.0, "same_image": true, "against_id": null, "against": 0}}
+{"forget": {"status": "WITHDRAWN", "id": 42}}
+{"forget": {"status": "WITHDRAWN", "id": 41}}
+{"restored": {"id": 31, "label": "ave", "box": [191, 211, 126, 78], "scene": false, "similarity": 0.6437, "same_image": false, "against_id": null, "against": 0}}
+```
+
+La segunda lectura recuperó la misma foto. Retirar ambas lecciones restauró el resultado original. Esta demostración ocurrió después de calcular las métricas.
+
+### Repetir la prueba de 100 fotos
+
+Los originales de [COCO val2017](https://huggingface.co/datasets/merve/coco) se descargan solo si faltan. El manifiesto `bench/coco100.json` conserva identificadores, hashes, enlace de origen, ID de licencia y partición. Las imágenes permanecen fuera de Git. Respeta las licencias individuales al compartirlas.
+
+```bash
+python3 -B bench/visual_eval.py fetch
+```
+
+```text
+verified 100 COCO val2017 photos
+```
+
+Reserva un directorio de salida y una memoria vacíos. Cambia los nombres de esta ejecución si ya existen. El primer paso lee los cien JPEG numerados sin abrir las anotaciones. El segundo comprueba los hashes, registra ejemplos por MCP y verifica que no cambien las propuestas. Para repetir el mismo experimento conserva el mismo orden de fotos y versión de OpenCV.
+
+```bash
+taskset -c 0-3 python3 -B bench/visual_eval.py blind --out reports/pixels-local/birds/run3 --memory "$HOME/.local/share/flowsight/eval-coco-1220"
+```
+
+```text
+blind 10
+blind 20
+blind 30
+blind 40
+blind 50
+blind 60
+blind 70
+blind 80
+blind 90
+blind 100
+blind_sha256 0e68bb4e90a5dc75b319265b987a86ee66e3277c4f269e5820fce87c115129f3
+```
+
+```bash
+taskset -c 0-3 python3 -B bench/visual_eval.py evaluate --out reports/pixels-local/birds/run3 --memory "$HOME/.local/share/flowsight/eval-coco-1220"
+```
+
+```text
+{'objects': 80, 'blind_top1': 23, 'blind_top5': 41, 'blind_top10': 48}
+examples 1 evaluated 10
+examples 1 evaluated 20
+examples 1 evaluated 30
+examples 1 evaluated 40
+examples 1 evaluated 50
+examples 1 evaluated 60
+{'n': 60, 'top1': 38, 'top3': 54, 'abstain': 0, 'objects': 48, 'name': 34, 'joint': 12, 'proposed': 27, 'crop': 44, 'scenes': 12, 'scene_name': 4}
+examples 4 evaluated 10
+examples 4 evaluated 20
+examples 4 evaluated 30
+examples 4 evaluated 40
+examples 4 evaluated 50
+examples 4 evaluated 60
+{'n': 60, 'top1': 41, 'top3': 54, 'abstain': 0, 'objects': 48, 'name': 38, 'joint': 11, 'proposed': 27, 'crop': 46, 'scenes': 12, 'scene_name': 3}
+```
+
+Genera el visor donde estén `blind.jsonl`, `scores.json` y `trials.jsonl`. Aquí usamos una copia idéntica en `review`. Abre el archivo HTML con las fotos en su ubicación original. En el visor, verde es la anotación, naranja la caja recuperada y azul las propuestas a ciegas.
+
+```bash
+python3 -B bench/visual_report.py reports/pixels-local/birds/review
+```
+
+```text
+report 100 photos reports/pixels-local/birds/review/index.html
+```
+
+### Cargar los 40 ejemplos en la memoria de uso diario
+
+Este paso es opcional y escribe en la memoria activa. Ya se ejecutó en este equipo. Solo incorpora filas `teach`. Si retiraste ejemplos de este conjunto, volver a importarlo puede reactivarlos con ID nuevo.
+
+```bash
+taskset -c 0-3 python3 -B bench/visual_eval.py seed
+```
+
+```text
+{'TAUGHT': 40}
+```
+
+La ruta predeterminada es `~/.local/share/flowsight/visual/memory.sqlite` en Linux, respetando `XDG_DATA_HOME`. Para aislar distintos contextos, configura `FLOWSIGHT_VISUAL_DIR` en el servidor MCP. Elige un directorio privado fuera de repositorios. En POSIX se usan permisos 0700 para la carpeta y 0600 para el archivo. La base guarda vectores y metadatos sin fotos ni rutas de origen. Trata también esos datos como privados. La recuperación se realiza localmente y la aplicación cliente puede enviar el resultado textual a su proveedor.
+
+| Salida | Interpretación |
+|---|---|
+| PROPOSALS | Zonas candidatas sin etiqueta. Compara con el objeto real. |
+| HYPOTHESIS | Coincidencia tentativa. `same_image=true` revela una imagen repetida. |
+| COUNTEREXAMPLE | Un negativo es suficientemente parecido para contradecir la hipótesis. |
+| UNKNOWN | Evidencia insuficiente. No demuestra ausencia. |
+| TAUGHT / REJECTED | Positivo o negativo incorporado. Conserva el ID. |
+| DUPLICATE | El ejemplo ya estaba activo. |
+| WITHDRAWN / NOT_FOUND | Se retiró el vector o el ID ya no está activo. |
+| DENY | Comprueba confirmación, coordenadas, acceso, conflicto con una lección anterior o pesos del extractor. |
+
+**Trampas.** La prueba tiene diez fotos por categoría, cuatro para memoria y seis para evaluación. Las ocho clases de objetos tienen cajas COCO. Montaña y playa usan coincidencia en al menos dos descripciones, con más de un tema posible por foto. Para objetos se usa la anotación de mayor área como recorte de referencia. El acierto de localización exige IoU de al menos 0,50 con alguna caja anotada de esa categoría. `joint` exige además el nombre correcto en la primera respuesta. El coseno no mide certeza. El umbral de 0,48 y el margen de 0,035 frente a negativos son heurísticos. Esta prueba no mide rechazo de categorías desconocidas ni demuestra una mejora general de localización.
