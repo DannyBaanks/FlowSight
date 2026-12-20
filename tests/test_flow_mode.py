@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import flowsight as fs
 import flowsight_flow as fs_flow
 
-FLOW_EXAMPLES = Path('/home/danny/Development/ISyCo Git/FLOW/examples')
+FLOW_EXAMPLES = Path(__file__).resolve().parents[2] / 'FLOW/examples'
 VORTEX_PNG = FLOW_EXAMPLES / 'vortex.png'
 HELLO_PNG = FLOW_EXAMPLES / 'hello_flow.png'
 

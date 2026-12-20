@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import flowsight as fs
 
-FLOW_ROOT = Path('/home/danny/Development/ISyCo Git/FLOW')
+FLOW_ROOT = Path(__file__).resolve().parents[2] / 'FLOW'
 OUT_DIR = ROOT / 'evidence' / 'm1_p1'
 
 

@@ -13,6 +13,7 @@ Separately measures:
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import sys
 import tracemalloc
@@ -27,7 +28,7 @@ import flowsight_ocr as focr
 import flowsight_screen as fscr
 
 OUT_DIR = REPO / 'evidence' / 'm4'
-REAL_CAPS_DIR = Path('/home/danny/Imágenes/Capturas de pantalla')
+REAL_CAPS_DIR = os.environ.get('FLOWSIGHT_BENCH_SCREENSHOTS')
 
 
 def _stage_ms(trace: list[dict], name: str) -> float:
@@ -183,7 +184,7 @@ def run_m4_benchmark() -> dict:
 
     # 7. Real 1920x1080 Linux desktop screenshot benchmark (read-only)
     real_bench = None
-    caps = sorted(REAL_CAPS_DIR.glob('*.png')) if REAL_CAPS_DIR.is_dir() else []
+    caps = sorted(Path(REAL_CAPS_DIR).glob('*.png')) if REAL_CAPS_DIR else []
     if caps:
         ctx_r_fast = fscr.run_pipeline(caps[-1], vf='theme,layout,controls,text_bands,ui_map=48:18')
         ctx_r_ocr = fscr.run_pipeline(caps[-1], vf='theme,layout,controls,text_bands,ocr,ui_map=48:18')

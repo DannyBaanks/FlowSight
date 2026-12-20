@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import flowsight_blocks as fb
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-VORTEX_PNG = Path('/home/danny/Development/ISyCo Git/FLOW/examples/vortex.png')
+VORTEX_PNG = Path(__file__).resolve().parents[2] / 'FLOW/examples/vortex.png'
 
 
 def _make_1920x1080_scene(path: Path) -> Path:

@@ -8,7 +8,7 @@
 2. `flowsight_get_block` — inspección compacta de un bloque (color + bordes Sobel + regiones).
 3. `flowsight_subdivide_block` — zoom recursivo preservando coordenadas globales.
 4. `flowsight_stitch_blocks` — continuidad real en costuras + fusión `CROSS-SEAM` + alineación de `block_notes`.
-5. `flowsight_inspect_lossless` — modo lossless M1 (`--mode flow` / `--mode visual`).
+5. `flowsight_inspect_lossless` — modos `flow`, `visual` y [`pixels`](../GUIA.md#desde-mcp), con consultas de foco, relaciones y profundidad.
 6. `flowsight_screen_filters` — catálogo declarativo estilo `ffmpeg -filters`.
 7. `flowsight_screen_run` — pipeline `-vf` para capturas (`theme,layout,controls,text_bands,ocr,ui_map,ui_diff,vlm_probe`). Con `one_shot=true` aplica el preset `--one-shot` en una sola llamada (OCR Zig si está compilado, `max_chars>=16000`, `ocr_limit>=150`) e ignora `vf`. Con `canonical=true` devuelve un reporte determinista sin tiempos ni marca de caché, con línea `FINGERPRINT: content_sha256=…`.
 8. `flowsight_screen_query` — consulta acotada por selector (`P0`, `W1`, `K0`, `ambiguities`, `vision_complement`/`vc`, `ocr`, `ui_diff`, `vlm_probe`). `canonical=true` quita la marca de caché y los campos de tiempo.
@@ -44,11 +44,13 @@ cp ~/.codex-web-http/hub/servers.json ~/.codex-web-http/hub/servers.json.bak-pre
 
 ## Paso 2 — Entrada a agregar en `~/.codex-web-http/hub/servers.json`
 
+Sustituye `/ruta/absoluta/FlowSight` por el directorio del clon. Usa el intérprete donde instalaste las dependencias.
+
 ```json
 "flowsight": {
-  "command": "python3",
-  "args": ["/home/danny/Development/ISyCo Git/FlowSight/flowsight_mcp.py"],
-  "cwd": "/home/danny/Development/ISyCo Git/FlowSight",
+  "command": "/ruta/absoluta/FlowSight/.venv/bin/python",
+  "args": ["/ruta/absoluta/FlowSight/flowsight_mcp.py"],
+  "cwd": "/ruta/absoluta/FlowSight",
   "isolation": "shared"
 }
 ```
@@ -56,18 +58,18 @@ cp ~/.codex-web-http/hub/servers.json ~/.codex-web-http/hub/servers.json.bak-pre
 ## Paso 3 — Verificación antes de reiniciar el hub
 
 ```bash
-cd "/home/danny/Development/ISyCo Git/FlowSight"
-PYTHONPATH="/home/danny/Development/ISyCo Git/FLOW:." python3 -m unittest tests/test_blocks_and_mcp.py tests/test_screen_filters.py tests/test_m4_adversarial.py -v
+cd "/ruta/absoluta/FlowSight"
+PYTHONPATH="../FLOW:." python3 -m unittest tests/test_blocks_and_mcp.py tests/test_screen_filters.py tests/test_m4_adversarial.py -v
 ```
 
 ## Paso 4 — Backends locales de OCR
 
-- **Activo en este host (CPU, sin red):** `rapidocr-onnxruntime==1.4.4` (PP-OCRv4 ONNX) usado automáticamente por `ocr` (`backend=auto` o `backend=rapidocr`).
+- **RapidOCR en CPU** se instala con `requirements-dev.txt` y se usa con `ocr` (`backend=auto` o `backend=rapidocr`).
 - **Opcional adicional (`tesseract`):** si también deseas habilitar Tesseract como backend alternativo (`backend=tesseract`):
 
 ```bash
 sudo apt update && sudo apt install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa
-python3 "/home/danny/Development/ISyCo Git/FlowSight/examples/benchmark_m4.py"
+tesseract --list-langs
 ```
 
 ## Rollback

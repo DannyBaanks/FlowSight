@@ -1649,12 +1649,12 @@ def _detect_top_chrome_structure(ctx: FilterContext) -> dict | None:
                     has_vert_sep = True
                     break
 
-    # 4) Check for close-button ('x'/'×'/'✕') or new-tab ('+') glyph on the same horizontal row
+    # 4) Check for close-button ('x'/'×'/'\u2715') or new-tab ('+') glyph on the same horizontal row
     has_tab_close_or_plus = False
     for it in top_items:
         txt = it['text'].strip()
         yc = (it['bbox'][1] + it['bbox'][3]) * 0.5
-        if abs(yc - tab_y) <= 14.0 and txt in ('x', 'X', '×', '✕', '+'):
+        if abs(yc - tab_y) <= 14.0 and txt in ('x', 'X', '×', '\u2715', '+'):
             has_tab_close_or_plus = True
             break
 

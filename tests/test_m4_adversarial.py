@@ -18,6 +18,7 @@ Covers all 13 required cases in COMPOSE §7 + negative controls:
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -33,7 +34,7 @@ import flowsight_screen as fscr
 import flowsight_vlm as fvlm
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-REAL_CAPS_DIR = Path('/home/danny/Imágenes/Capturas de pantalla')
+REAL_CAPS_DIR = os.environ.get('FLOWSIGHT_BENCH_SCREENSHOTS')
 
 
 def _synthetic_test_ocr_provider(items: list[dict]):
@@ -283,7 +284,7 @@ class M4AdversarialTests(unittest.TestCase):
 
     def test_case11_real_desktop_1080p_screenshot_readonly(self):
         """Case 11: real 1920x1080 desktop screenshot (if present on host, read-only)."""
-        caps = sorted(REAL_CAPS_DIR.glob('*.png')) if REAL_CAPS_DIR.is_dir() else []
+        caps = sorted(Path(REAL_CAPS_DIR).glob('*.png')) if REAL_CAPS_DIR else []
         if not caps:
             self.skipTest('no real desktop screenshots present on host')
         ctx = fscr.run_pipeline(caps[-1], vf='theme,layout,controls,text_bands,ocr,ui_map=48:18')

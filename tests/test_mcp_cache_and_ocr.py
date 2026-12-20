@@ -335,7 +335,7 @@ class AccentModelTests(unittest.TestCase):
         """Test that ide.png OCR contains expected Spanish text with diacritics.
         This is a manual verification test - run with the private benchmark image.
         """
-        ide_path = Path('/home/danny/.local/share/flowsight/bench_private/screens/ide.png')
+        ide_path = Path.home() / '.local/share/flowsight/bench_private/screens/ide.png'
         if not ide_path.exists():
             self.skipTest("Private benchmark ide.png not available")
 
@@ -362,7 +362,7 @@ class TimingMeasurementTests(unittest.TestCase):
 
     def test_timing_two_consecutive_queries(self):
         """First call miss, second call hit - report ms."""
-        ide_path = Path('/home/danny/.local/share/flowsight/bench_private/screens/ide.png')
+        ide_path = Path.home() / '.local/share/flowsight/bench_private/screens/ide.png'
         if not ide_path.exists():
             self.skipTest("Private benchmark ide.png not available")
 

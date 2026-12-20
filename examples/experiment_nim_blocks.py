@@ -21,7 +21,7 @@ sys.path.insert(0, str(REPO / 'tests'))
 import flowsight_blocks as fb
 from test_blocks_and_mcp import _make_1920x1080_scene
 
-OPENISY_BIN = '/home/danny/.opencode/bin/openisy'
+OPENISY_BIN = str(Path.home() / '.opencode/bin/openisy')
 MODEL = 'nvidia/nvidia/nemotron-3.5-lightning-30b-a3b'
 OUT_DIR = REPO / 'evidence' / 'm2_blocks'
 

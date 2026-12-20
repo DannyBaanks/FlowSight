@@ -23,7 +23,7 @@ sys.path.insert(0, str(REPO / 'examples'))
 import corpus_m4
 import flowsight_screen as fscr
 
-OPENISY_BIN = '/home/danny/.opencode/bin/openisy'
+OPENISY_BIN = str(Path.home() / '.opencode/bin/openisy')
 MODEL = 'nvidia/nvidia/nemotron-3.5-lightning-30b-a3b'
 OUT_DIR = REPO / 'evidence' / 'm4'
 
