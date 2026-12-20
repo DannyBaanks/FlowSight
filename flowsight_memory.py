@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+import flowsight_attention as attention
 import flowsight_pixels as px
 import flowsight_relations as rel
 import flowsight_space as space
@@ -130,6 +131,29 @@ def proposals(im):
     return ordered[:10]
 
 
+def attention_input(im):
+    energy = np.linalg.norm(features([im], 448)[0], axis=0)
+    return attention.describe(im, energy)
+
+
+def locate(im, locator):
+    if locator not in ("auto", "baseline", "learned"):
+        raise ValueError("locator must be auto, baseline or learned")
+    if locator != "baseline":
+        # Only use the aggregate fit here, never saved labels or coordinates.
+        with database() as db:
+            fit = attention.fitted(db)
+        if fit is not None:
+            count, weights = fit
+            regions = attention.rank(im.size, attention_input(im), weights)
+            return regions, {"locator": attention.VERSION, "training_images": count}
+        if locator == "learned":
+            raise ValueError(
+                f"need {attention.MIN_IMAGES} distinct confirmed object photos"
+            )
+    return proposals(im), {"locator": "baseline"}
+
+
 def encode(im, boxes):
     vectors = []
     for i in range(0, len(boxes), 5):
@@ -201,6 +225,7 @@ def database(write=False):
               id INTEGER PRIMARY KEY, label TEXT, positive INTEGER, source TEXT,
               sha TEXT, box TEXT, scene INTEGER, encoder TEXT, created TEXT,
               vector BLOB, withdrawn TEXT)""")
+            attention.init(db)
         yield db
 
 
@@ -240,6 +265,13 @@ def learn(
     sha, im = load(image_path, box)
     box = box if box is not None else [0, 0, *im.size]
     vec = encode(im, [box])[0].tobytes()
+    # A wrong name does not imply an empty patch. Only learn locations
+    # from a confirmed positive object, never a rejected class or landscape.
+    system = None
+    if positive and not scene:
+        system = attention.contribution(
+            attention_input(im), attention.targets(im.size, box)
+        )
     key = (label, sha, json.dumps(box), scene, VERSION)
     with database(True) as db:
         old = db.execute(
@@ -249,7 +281,17 @@ def learn(
         if old:
             if bool(old["positive"]) != positive:
                 raise ValueError(f"conflict with V{old['id']}; withdraw it first")
-            return {"status": "DUPLICATE", "id": old["id"]}
+            upgraded = False
+            if (
+                system is not None
+                and not db.execute(
+                    "SELECT 1 FROM attention_examples WHERE lesson=? AND version=?",
+                    (old["id"], attention.VERSION),
+                ).fetchone()
+            ):
+                attention.store(db, old["id"], system)
+                upgraded = True
+            return {"status": "DUPLICATE", "id": old["id"], "attention_added": upgraded}
         if (
             db.execute(
                 "SELECT count(*) FROM lessons WHERE withdrawn IS NULL"
@@ -261,12 +303,15 @@ def learn(
             "INSERT INTO lessons(label,sha,box,scene,encoder,positive,source,created,vector) VALUES(?,?,?,?,?,?,?,?,?)",
             (*key, positive, source, now(), vec),
         )
+        if system is not None:
+            attention.store(db, cur.lastrowid, system)
         return {
             "status": "TAUGHT" if positive else "REJECTED",
             "id": cur.lastrowid,
             "label": label,
             "box": box,
             "source": source,
+            "attention_added": system is not None,
         }
 
 
@@ -280,6 +325,8 @@ def forget(memory_id, confirmed=False):
             "UPDATE lessons SET withdrawn=?,vector=NULL WHERE id=? AND withdrawn IS NULL",
             (now(), memory_id),
         )
+        if updated.rowcount:
+            attention.withdraw(db, memory_id)
         return {
             "status": "WITHDRAWN" if updated.rowcount else "NOT_FOUND",
             "id": memory_id,
@@ -302,7 +349,9 @@ def history(memory_id=None, label="", limit=10):
         return [dict(row) | {"box": json.loads(row["box"])} for row in entries]
 
 
-def recall(image_path, box=None, limit=3, *, label="", propose_only=False):
+def recall(
+    image_path, box=None, limit=3, *, label="", propose_only=False, locator="auto"
+):
     if not 1 <= limit <= 10:
         raise ValueError("limit 1..10")
     if label:
@@ -310,8 +359,10 @@ def recall(image_path, box=None, limit=3, *, label="", propose_only=False):
     if propose_only and (box is not None or label):
         raise ValueError("blind proposals take only an image")
     sha, im = load(image_path, box)
-    regions = proposals(im) if box is None else [box]
-    result = {"regions": regions, "hits": [], "status": "PROPOSALS"}
+    regions, used = (
+        locate(im, locator) if box is None else ([box], {"locator": "provided"})
+    )
+    result = {"regions": regions, "hits": [], "status": "PROPOSALS", **used}
     if propose_only:
         return result
     with database() as db:
@@ -366,21 +417,32 @@ def recall(image_path, box=None, limit=3, *, label="", propose_only=False):
                 )
             if score < 0.48 or (negative and score < negative + 0.035):
                 continue
-            if best is None or score > best["similarity"]:
+            # Preserve raw cosine for audit. Discount later proposals and
+            # full-image object guesses, never a repeated exact correction.
+            priority = score
+            if (
+                used["locator"] == attention.VERSION
+                and not scene
+                and rows[j]["sha"] != sha
+            ):
+                priority -= 0.03 * float(np.log1p(i))
+            if best is None or priority > best["rank_score"]:
                 best = {
                     "id": rows[j]["id"],
                     "label": name,
                     "box": b,
                     "scene": bool(scene),
                     "similarity": score,
+                    "rank_score": priority,
                     "same_image": rows[j]["sha"] == sha,
                     "against_id": None if n is None else rows[n]["id"],
                     "against": round(negative, 4),
                 }
         if best:
             best["similarity"] = round(best["similarity"], 4)
+            best["rank_score"] = round(best["rank_score"], 4)
             hits.append(best)
-    result["hits"] = sorted(hits, key=lambda h: -h["similarity"])[:limit]
+    result["hits"] = sorted(hits, key=lambda h: -h["rank_score"])[:limit]
     result["status"] = "HYPOTHESIS" if hits else "UNKNOWN"
     if blocked:
         result["counterexample"] = max(blocked, key=lambda x: x["similarity"])

@@ -88,7 +88,9 @@ async def blind(args, call):
         raise ValueError("expected 100 photos")
     with (args.out / "blind.jsonl").open("x") as fp:
         for j, path in enumerate(photos):
-            res = await call("recall", image_path=str(path), propose_only=True)
+            res = await call(
+                "recall", image_path=str(path), propose_only=True, locator="baseline"
+            )
             if res["status"] != "PROPOSALS" or res["hits"]:
                 raise ValueError("non-blind output")
             save(
@@ -179,7 +181,9 @@ async def evaluate(args, call):
             counts = Counter()
             for i, r in enumerate(tests):
                 # No reference coordinates, question, label or prompt in the first call.
-                res = await call("recall", image_path=r["image_path"])
+                res = await call(
+                    "recall", image_path=r["image_path"], locator="baseline"
+                )
                 if res["regions"] != blind_rows[r["id"]]["regions"]:
                     raise ValueError("proposal drift")
                 hits = res["hits"]

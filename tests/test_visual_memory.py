@@ -101,3 +101,70 @@ def test_private_folder_guard(photo, tmp_path):
     (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/main")
     with pytest.raises(ValueError, match="outside git"):
         v.learn(photo, "ave", BOX, confirmed=True)
+
+
+def test_incremental_attention_rollback_and_fallback(photo, tmp_path):
+    def fit():
+        with v.database() as db:
+            return v.attention.fitted(db)
+
+    def predict(mode):
+        return mcp.visual_recall(photo, propose_only=True, locator=mode)
+
+    assert predict("learned").startswith("DENY")
+    baseline = predict("baseline")
+    receipts = []
+    for i in range(v.attention.MIN_IMAGES + 1):
+        image = Image.new("RGBA", (68, 72), (22, 43, i, 255))
+        image.paste("red", (i + 8, 12, i + 40, 52))
+        path = tmp_path / f"{i}.png"
+        image.save(path)
+        if i == v.attention.MIN_IMAGES:
+            original = fit()[1].copy()
+            assert np.isfinite(original).all()
+        receipts.append(v.learn(path, "fruta", [i + 8, 12, 32, 40], confirmed=True))
+        assert receipts[-1]["attention_added"]
+        if i < v.attention.MIN_IMAGES - 1:
+            assert fit() is None
+    assert fit()[0] == 9 and not np.array_equal(fit()[1], original)
+    learned = json.loads(predict("auto"))
+    assert learned == json.loads(predict("learned"))
+    assert learned["locator"] == v.attention.VERSION and len(learned["regions"]) == 10
+    assert all(
+        0 <= x < x + w <= 64 and 0 <= y < y + h <= 64
+        for x, y, w, h in learned["regions"]
+    )
+    assert predict("baseline") == baseline
+    assert not v.learn(path, "fruta", [i + 8, 12, 32, 40], confirmed=True)[
+        "attention_added"
+    ]
+    assert not v.learn(path, "paisaje", scene=True, confirmed=True)["attention_added"]
+    assert not v.learn(path, "ave", BOX, positive=False, confirmed=True)[
+        "attention_added"
+    ]
+    assert fit()[0] == 9
+    v.forget(receipts[-1]["id"], confirmed=True)
+    np.testing.assert_array_equal(fit()[1], original)
+    with v.database() as db:
+        assert (
+            db.execute(
+                "SELECT length(system) FROM attention_examples WHERE lesson=?",
+                (receipts[-1]["id"],),
+            ).fetchone()[0]
+            == 0
+        )
+    v.forget(receipts[-2]["id"], confirmed=True)
+    assert fit() is None and predict("auto") == baseline
+
+
+def test_migration_does_not_duplicate_a_lesson(photo):
+    import sqlite3
+
+    logged = v.learn(photo, "ave", BOX, confirmed=True)
+    # Simulate a pre-attention row by marking the auxiliary schema as historical.
+    with sqlite3.connect(v.folder() / "memory.sqlite") as db:
+        db.execute("UPDATE attention_examples SET version='old'")
+    upgrade = v.learn(photo, "ave", BOX, confirmed=True)
+    assert upgrade["attention_added"] and upgrade["id"] == logged["id"]
+    assert len(v.history()) == 1
+    assert not v.learn(photo, "ave", BOX, confirmed=True)["attention_added"]
