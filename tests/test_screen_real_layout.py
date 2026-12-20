@@ -81,6 +81,22 @@ class ScreenRealLayoutAndControlsTests(unittest.TestCase):
         self.assertEqual(len(sidebar_panels), 1, f"Sidebar should not be sliced by main-pane H-divider: {sidebar_panels}")
         self.assertEqual(sidebar_panels[0]['position_hint'], 'left-sidebar-band')
 
+    def test_filled_controls_and_colored_outlines_remain_distinct(self):
+        im = Image.new('RGB', (800, 480), (22, 22, 24))
+        d = ImageDraw.Draw(im)
+        d.rectangle((50, 60, 299, 99), outline=(32, 130, 240), width=2)
+        d.rectangle((50, 160, 559, 359), outline=(232, 63, 64), width=3)
+        d.rectangle((300, 280, 489, 323), fill=(20, 160, 72))
+        _draw_fake_text(d, 325, 292, 15)
+        p = self.root / 'outlined.png'
+        im.save(p)
+        ctx = fscr.run_pipeline(p, vf='crop=20:20:750:420,controls,ui_map')
+        controls = ctx.artifacts['controls']['controls']
+        self.assertEqual([c['kind'] for c in controls],
+                         ['input-or-bar-box', 'card-or-dialog', 'accent-control'])
+        self.assertEqual(controls[-1]['global_bbox'], [300, 280, 490, 324])
+        self.assertEqual(controls[-1]['click_center'], [395, 302])
+
     def test_wide_thin_bordered_input_detected_and_not_treated_as_layout_divider(self):
         """3 & 4. A 95%-wide 1px thin-bordered input box is detected as input-or-bar-box and not a layout divider."""
         im = Image.new('RGB', (1200, 800), (10, 12, 16))

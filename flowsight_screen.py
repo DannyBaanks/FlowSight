@@ -606,8 +606,11 @@ def _f_controls(ctx: FilterContext, params: dict[str, str]) -> None:
     # 1. Accent-colored filled rectangles/pills (buttons, primary CTAs, alert banners, badges)
     k_close = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 3))
     sat_closed = cv2.morphologyEx(sat_mask, cv2.MORPH_CLOSE, k_close)
-    cnts, _ = cv2.findContours(sat_closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    for cnt in cnts:
+    # Keep filled islands inside outlined dialogs, skipping the holes themselves.
+    cnts, hierarchy = cv2.findContours(sat_closed, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    for idx, cnt in enumerate(cnts):
+        if hierarchy[0, idx, 3] != -1:
+            continue
         x, y, bw, bh = cv2.boundingRect(cnt)
         area = bw * bh
         if bw < 18 or bh < 14 or bw > w * 0.85 or bh > h * 0.45:
@@ -615,7 +618,8 @@ def _f_controls(ctx: FilterContext, params: dict[str, str]) -> None:
         if area < 300:
             continue
         fill_ratio = float(cv2.contourArea(cnt)) / max(1.0, float(area))
-        if fill_ratio < 0.70:
+        # Contour area alone counts a thin saturated outline as a solid fill.
+        if fill_ratio < 0.70 or cv2.countNonZero(sat_mask[y:y + bh, x:x + bw]) < area * 0.55:
             continue
         patch = ctx.rgb[y:y + bh, x:x + bw]
         med = [int(np.median(patch[:, :, c])) for c in range(3)]
@@ -717,6 +721,12 @@ def _f_controls(ctx: FilterContext, params: dict[str, str]) -> None:
                 # Also suppress thin inner/outer double-border duplicates of the exact same box
                 near_border = (abs(lx0 - px0) <= 6 and abs(ly0 - py0) <= 6 and abs(lx1 - px1) <= 6 and abs(ly1 - py1) <= 6)
                 if iou >= 0.55 or near_border:
+                    # Text boosts the generic edge box's rank. Keep that slot,
+                    # but prefer the measured fill and its undilated coordinates.
+                    if (near_border and cand['kind'] in ('accent-control', 'badge')
+                            and cand['priority'] == 0
+                            and prev['kind'] in ('input-or-bar-box', 'bordered-control')):
+                        prev.update(cand)
                     dup = True
                     break
         if not dup:
