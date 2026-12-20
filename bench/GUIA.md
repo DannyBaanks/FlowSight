@@ -1018,3 +1018,97 @@ Sobre 108 controles pequeños, el zoom localizó 22 objetos que se escapaban a C
 La [reserva independiente](multiscale_fresh.json) contiene 100 fotos de diez clases distintas a las enseñadas en esta prueba. Se pasó de cero a tres localizaciones. Solo se midió la atención ciega. Las 209 fotos del [ensayo anterior](decision_guard_plan.json) se reutilizaron como controles. Excluye todos estos identificadores y hashes de futuras reservas. Los JPEG se procesan en memoria y se conservan los registros por foto.
 
 **Trampas** · Cambia `M` antes de repetir la corrida. Los resultados existentes están protegidos. Una modificación de las lecciones invalida Coverage-1. El selector experimental `decision` se entrenó con las regiones anteriores y requiere `locator="coverage"`. La mediana de tiempo por consulta ciega en esta corrida concurrente pasó de 119 a 237 ms. Diez regiones de salida pueden requerir varias evaluaciones internas.
+
+## Relacionar embeddings de una misma corrección
+
+```bash
+python3 -B -m pytest -q tests/test_linked.py tests/test_visual_memory.py tests/test_multiscale.py tests/test_decision.py
+```
+
+**Regla de oro** · Solo enlaza vistas de objetos confirmados por una persona o por una anotación verificada. Conserva el identificador de la lección. Nunca enseñes al sistema su propia hipótesis.
+
+Salida de las pruebas locales
+
+```text
+25 passed in 3.85s
+```
+
+### Enseñar una foto nueva por MCP
+
+En `visual_teach` proporciona `image_path`, `label`, `box` en píxeles originales como `[x,y,ancho,alto]`, `confirmed=true`, `source` y `link_scales=true`. Se guardan vectores privados en SQLite. Una enseñanza positiva ya registrada puede incorporar las vistas si se repite con el mismo archivo, etiqueta y caja. La respuesta indica `linked-1`, versión del formato de almacenamiento.
+
+Para la consulta usa `visual_recall` con `selector="linked"` y una foto distinta. Puedes indicar una caja para comparar un recorte concreto. En una foto completa solo se reconsideran propuestas que ocupen hasta el 2 % de la imagen. Usa `locator="multiscale"` cuando la copia tenga Coverage-1 vigente. Si acabas de agregar o retirar una lección, usa `locator="auto"` o una caja conocida mientras reconstruyes Coverage-1. La vinculación de una lección existente sin cambios de atención conserva Coverage-1.
+
+Cada objeto tiene un vector de apariencia, la escena, un recorte con el doble de ancho y alto cuando cabe, una vista de 32 × 32, detalles relativos de cuatro cuadrantes y un mapa de bordes. La séptima señal es la diferencia normalizada entre el objeto y su entorno. Los cuadrantes representan activaciones locales y carecen de nombres anatómicos.
+
+El sistema aprende a combinar las similitudes comparando pares de la misma clase y de clases distintas. En cada consulta calcula los pesos a partir de hasta 256 ejemplos activos, sin comparar una foto consigo misma. La recuperación usa todas las vistas vinculadas vigentes. Una foto solo aporta un voto por clase. Se necesitan al menos dos fotos de la clase y otra clase para contrastar. La evidencia combina hasta tres vecinos. La comparación conserva el veto de los contraejemplos.
+
+Consulta `linked.neighbors` y usa sus identificadores con `visual_history`. El orden final es el de `hits`. Los campos `rank_score` y `similarity` siguen describiendo la etapa de apariencia. Los pesos de la comparación y el apoyo son medidas relativas, pueden superar uno. Si se retira una lección con `visual_forget`, sus vistas salen de la memoria activa en la misma transacción.
+
+### Reconstruir los enlaces de la prueba
+
+Desde la raíz del repositorio, con MobileNet instalado y la copia privada del ensayo Coverage-1, ejecuté
+
+```bash
+P="$HOME/.local/share/flowsight/selector-1220"
+R="$HOME/.local/share/flowsight/linked-1220"
+python3 -B bench/linked_train.py --memory "$P/experiment" --out "$R/experiment"
+```
+
+Últimas líneas de la corrida del 20 de diciembre de 2026
+
+```text
+2026-12-20T16:35:19+00:00 273 225
+2026-12-20T16:35:19+00:00 linked-1 225 b0000937ec98ccc4b4e031036b06f9e9633954eabc509c9c718fa50050ef7849
+```
+
+El proceso coteja los hashes de las 273 imágenes del plan con la instantánea. Solo las 225 lecciones activas de objeto recibieron vistas. Usa una nueva carpeta privada para `R` en cada repetición. Esta reconstrucción está preparada para este plan y una lección de objeto por foto. Para tus imágenes usa la enseñanza MCP.
+
+### Comparar las vistas con cajas conocidas
+
+```bash
+python3 -B bench/linked_folds.py --memory "$R/experiment" --out "$R/folds.json"
+```
+
+```text
+{'object': 214, 'local': 213, 'linked': 213} of 225
+1712712c9edc5470f2f9511099eee4157441d3282c7c5cfa02bb43443e1e4c5c
+```
+
+Cada una de las cinco particiones deja fuera las fotos que va a clasificar. Las tres variantes usan el mismo voto de tres vecinos por clase. `object` utiliza la apariencia del recorte, `local` agrega baja resolución, cuadrantes y bordes, y `linked` agrega entorno, escena y contraste. Esta prueba aislada proporciona la caja correcta.
+
+### Evaluar la selección en fotos completas
+
+```bash
+python3 -B bench/linked_eval.py --memory "$R/experiment" --out "$R/guard"
+```
+
+Última línea de la ejecución
+
+```text
+REJECTED [60363, 508602]
+```
+
+| Señal | Qué significa y qué hacer |
+|---|---|
+| `TAUGHT` o `DUPLICATE` con `linked` | Las vistas quedaron vinculadas. Conserva el ID. |
+| `need_pairs` o `need_support` | Faltan comparaciones entre clases o fotos distintas que respalden al candidato. Conserva el resultado original. |
+| `no_eligible_crop` | No hay región o candidato apto para reconsiderar. |
+| `same_image` | Se respeta la corrección previa. Usa otra foto para medir generalización. |
+| `weak_agreement` | El apoyo fue menor a 0,85 o el margen menor a 0,12. Mantén la hipótesis anterior. |
+| `weaker_same_class_crop` | El detalle pierde más de 0,02 de similitud respecto de la caja con esa misma etiqueta. Se conserva la caja anterior. |
+| `confirmed` | Las vistas coinciden con la primera hipótesis. Sigue pendiente la confirmación humana. |
+| `agreement` | La hipótesis cambió. Revisa las fotos de apoyo antes de aceptarla. |
+| `REJECTED` | Hubo pérdidas de nombres o aciertos conjuntos. Inspecciona los ID del informe y mantén `auto`. |
+| `EXPERIMENTAL` | Sin pérdidas en el panel. La prueba nunca cambia el modo habitual. |
+
+El ensayo compara `selector="context"` y `selector="linked"` sobre las mismas diez propuestas multiescala. En el primer ensayo se perdieron dos cajas correctas al elegir un detalle del mismo objeto. El segundo ensayo conserva el formato de vistas `linked-1` y aplica la política `linked-2` con la protección de similitud. Los 209 controles se usaron durante el desarrollo. Las 148 fotos adicionales proceden de otros ensayos de FlowSight y no se usaron para escoger esa protección.
+
+| Panel | Nombre y caja con contexto | Nombre y caja con enlaces |
+|---|---:|---:|
+| 108 objetos pequeños | 8 | 15 |
+| 9 grandes | 8 | 8 |
+| 92 habituales | 36 | 36 |
+| 148 controles adicionales | 62 | 61 |
+
+**Trampas** · Una escena parecida puede respaldar una etiqueta equivocada. El sistema perdió el ave 508602 y el reloj 60363. Mantén el selector experimental separado de la memoria diaria. Si un agente usa otra instalación de FlowSight, comprueba que el esquema MCP incluya `link_scales` y `selector="linked"`. En diferentes procesos las huellas de los vectores pueden variar por redondeos numéricos. Para reproducir las pruebas comprueba la identidad de las fotos y compara las predicciones.
