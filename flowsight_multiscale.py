@@ -137,7 +137,7 @@ def _zoom(im, seeds, direction, extract):
 
 def refine(im, regions, spatial, direction, extract):
     """Only the last three proposals may change. No query or lesson data enters."""
-    trace = dict(version=VERSION, crops=0, slots=[])
+    trace = {"version": VERSION, "crops": 0, "slots": []}
     result = regions.copy()
     if len(regions) != 10 or min(im.size) < 64:
         return result, trace

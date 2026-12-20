@@ -24,7 +24,8 @@ from selection_eval import (
     utc,
     visual,
 )
-from flowsight_multiscale import VERSION, MAX_CROPS
+
+from flowsight_multiscale import MAX_CROPS, VERSION
 
 HERE = Path(__file__).resolve().parent
 
@@ -134,19 +135,23 @@ async def panel(name, rows, memory, known, out):
                         records.append(entry)
                     save(
                         fp,
-                        dict(
-                            photo=row, decoded=sha, before=a, after=b, blind_ms=[ta, tb]
-                        ),
+                        {
+                            "photo": row,
+                            "decoded": sha,
+                            "before": a,
+                            "after": b,
+                            "blind_ms": [ta, tb],
+                        },
                     )
                 print(utc(), name, len(before), flush=True)
-    return dict(
-        before=aggregate(before),
-        after=aggregate(after),
-        changes=transitions(before, after),
-        crops=crops,
-        slots=swaps,
-        sha256=digest(out.read_bytes()),
-    )
+    return {
+        "before": aggregate(before),
+        "after": aggregate(after),
+        "changes": transitions(before, after),
+        "crops": crops,
+        "slots": swaps,
+        "sha256": digest(out.read_bytes()),
+    }
 
 
 async def run(memory, out):
@@ -169,17 +174,17 @@ async def run(memory, out):
             raise ValueError("coverage training plan mismatch")
         known.update(receipt["decoded"])
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
-    report = dict(
-        version=VERSION,
-        started=utc(),
-        python=sys.version,
-        command=sys.argv,
-        memory=base,
-        plans={
+    report = {
+        "version": VERSION,
+        "started": utc(),
+        "python": sys.version,
+        "command": sys.argv,
+        "memory": base,
+        "plans": {
             f: digest((HERE / f).read_bytes())
             for f in ("decision_guard_plan.json", "multiscale_fresh.json")
         },
-    )
+    }
 
     async def evaluate(name, rows):
         res = await panel(name, rows, memory, known, out / (name + ".jsonl"))

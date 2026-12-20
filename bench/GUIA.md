@@ -957,3 +957,64 @@ El campo `standard_count` marca el final de las 92 fotos con el filtro original,
 Para reproducir una consulta aislada, inicia el servidor MCP con `FLOWSIGHT_VISUAL_DIR` apuntando a la copia privada de Decision-2. En `visual_recall` usa una foto completa, `locator="coverage"` y `selector="decision"`. Para el control cambia únicamente el selector a `context`. El modo `auto` permanece sin cambios. No uses la instantánea de Decision-1 con el código de Decision-2. Una enseñanza, rechazo o retirada que cambie la memoria invalida ambos ajustes de localización y decisión.
 
 La traza `selection` explica el resultado de contexto. La traza `decision` indica si se sustituyó esa caja y por qué. La ventaja mínima sobre el contexto es 0,07 y sobre el segundo candidato es 0,02. Se conserva la elección anterior cuando la caja original ocupa menos del 8 % del fotograma. Una caja que representa la foto completa no puede desplazarla. Los márgenes son puntuaciones relativas. La traza puede faltar en escenas, imágenes ya corregidas y consultas de propuestas ciegas.
+
+## Explorar objetos pequeños con atención multiescala
+
+```bash
+python3 -B -m pytest -q tests/test_multiscale.py tests/test_coverage.py tests/test_decision.py tests/test_visual_memory.py tests/test_selection.py
+```
+
+**Regla de oro** · Para medir si encontró el objeto por su cuenta, entrega la foto completa sin etiqueta ni coordenadas, con `propose_only=true`. La comparación usa diez propuestas en ambos lados. Solo después se cotejan con las anotaciones.
+
+Última línea de la prueba local
+
+```text
+32 passed in 1.97s
+```
+
+### Probar una foto en MCP
+
+Inicia el servidor de este repositorio con `FLOWSIGHT_VISUAL_DIR` apuntando a una copia privada entrenada de Coverage-1. Usa en `visual_recall` los siguientes argumentos y sustituye la ruta por la de tu foto.
+
+```json
+{"image_path":"/ruta/foto.jpg","locator":"multiscale","propose_only":true}
+```
+
+Para que también consulte la memoria, omite `propose_only` y agrega `"selector":"context"`. En la prueba con COCO 19042, al imprimir el estado de la primera consulta, su traza y la primera etiqueta de la segunda, obtuve
+
+```text
+PROPOSALS {'version': 'multiscale-1', 'crops': 6, 'slots': [10, 9, 8]} hidrante
+```
+
+Una de las diez regiones cubrió el ave con IoU 0,802. La elección final fue incorrecta. La lista `slots` numera desde uno las posiciones sustituidas. Las siete primeras se conservan. El algoritmo combina contornos a dos resoluciones y máximos locales de activación. Revisa hasta seis recortes con MobileNet, vuelve a medir los contornos y traslada las coordenadas al fotograma original. Puede abstenerse si predomina un objeto grande, no hay contraste suficiente o ninguna propuesta supera el umbral.
+
+### Repetir la comparación
+
+Desde la raíz de FlowSight, con la memoria privada de la sección de Coverage-1 y una carpeta de salida nueva, ejecuté
+
+```bash
+P="$HOME/.local/share/flowsight/selector-1220"
+M="$HOME/.local/share/flowsight/multiscale-1220"
+python3 -B bench/multiscale_eval.py --memory "$P/experiment" --out "$M/paired"
+```
+
+Últimas líneas del 20 de diciembre de 2026
+
+```text
+small {'both': {'name': [15, 108], 'region': [0, 108], 'joint': [0, 108]}, 'attention': {'region': [0, 108], 'any10': [0, 108]}} {'both': {'name': [16, 108], 'region': [8, 108], 'joint': [8, 108]}, 'attention': {'region': [0, 108], 'any10': [22, 108]}}
+REJECTED [14007, 23230, 59386, 149222, 169076, 269314, 366141, 494913, 577182]
+```
+
+| Estado o campo | Cómo interpretarlo |
+|---|---|
+| `PROPOSALS` | Examina las coordenadas de `regions`. En modo ciego la lista de etiquetas queda vacía. |
+| `any10` | Al menos una propuesta alcanza IoU de 0,50 con un objeto de la clase de referencia. |
+| `joint` | La primera etiqueta y su región son correctas. |
+| `REJECTED` | Al menos un acierto anterior se perdió. Consulta `changes` por métrica en `paired/report.json`. Mantén el modo habitual. |
+| `EXPERIMENTAL` | Sin pérdidas en la comparación. Revisar las ganancias y el coste antes de generalizar. |
+
+Sobre 108 controles pequeños, el zoom localizó 22 objetos que se escapaban a Coverage-1. De esos 22, acertó el nombre y la caja en siete relojes y un oso de peluche. Localizó cinco aves. En cuatro eligió otra etiqueta y en la quinta acertó el nombre pero eligió una caja incorrecta. En los otros 101 controles se mantuvieron los recuentos de localización y de acierto conjunto. En total se ganaron siete nombres y se perdieron nueve. Por eso el modo `auto` sigue intacto.
+
+La [reserva independiente](multiscale_fresh.json) contiene 100 fotos de diez clases distintas a las enseñadas en esta prueba. Se pasó de cero a tres localizaciones. Solo se midió la atención ciega. Las 209 fotos del [ensayo anterior](decision_guard_plan.json) se reutilizaron como controles. Excluye todos estos identificadores y hashes de futuras reservas. Los JPEG se procesan en memoria y se conservan los registros por foto.
+
+**Trampas** · Cambia `M` antes de repetir la corrida. Los resultados existentes están protegidos. Una modificación de las lecciones invalida Coverage-1. El selector experimental `decision` se entrenó con las regiones anteriores y requiere `locator="coverage"`. La mediana de tiempo por consulta ciega en esta corrida concurrente pasó de 119 a 237 ms. Diez regiones de salida pueden requerir varias evaluaciones internas.
