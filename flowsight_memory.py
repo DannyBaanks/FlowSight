@@ -21,6 +21,7 @@ from PIL import Image
 import flowsight_attention as attention
 import flowsight_pixels as px
 import flowsight_relations as rel
+import flowsight_selection as selection
 import flowsight_space as space
 
 REVISION = "b055c14ebe95ca2df473547484e4d447867951ed"
@@ -136,7 +137,7 @@ def attention_input(im):
     return attention.describe(im, energy)
 
 
-def locate(im, locator):
+def _locate(im, locator, fit):
     if locator == "grid":
         # Fixed ten-window retrieval control, independent of learned attention
         # and saliency. The full frame is appended by recall as usual.
@@ -150,22 +151,32 @@ def locate(im, locator):
                     for y in offsets
                     for x in offsets
                 )
-        return windows, {"locator": "grid"}
+        return windows, {"locator": "grid"}, None
     if locator not in ("auto", "baseline", "learned"):
-        raise ValueError("locator must be auto, baseline or learned")
+        raise ValueError("locator must be auto, baseline, grid or learned")
     if locator != "baseline":
         # Only use the aggregate fit here, never saved labels or coordinates.
-        with database() as db:
-            fit = attention.fitted(db)
         if fit is not None:
             count, weights = fit
-            regions = attention.rank(im.size, attention_input(im), weights)
-            return regions, {"locator": attention.VERSION, "training_images": count}
+            spatial = features([im], 448)[0]
+            matrix = attention.describe(im, np.linalg.norm(spatial, axis=0))
+            regions = attention.rank(im.size, matrix, weights)
+            return (
+                regions,
+                {"locator": attention.VERSION, "training_images": count},
+                spatial,
+            )
         if locator == "learned":
             raise ValueError(
                 f"need {attention.MIN_IMAGES} distinct confirmed object photos"
             )
-    return proposals(im), {"locator": "baseline"}
+    return proposals(im), {"locator": "baseline"}, None
+
+
+def locate(im, locator):
+    with database() as db:
+        fit = attention.fitted(db) if locator in ("auto", "learned") else None
+    return _locate(im, locator, fit)[:2]
 
 
 def encode(im, boxes):
@@ -195,6 +206,18 @@ def folder():
     ).expanduser()
 
 
+def check_private_location(root):
+    if (
+        root.is_symlink()
+        or (root / "memory.sqlite").is_symlink()
+        or any(
+            (p / ".git").is_file() or (p / ".git" / "HEAD").is_file()
+            for p in [root.resolve(), *root.resolve().parents]
+        )
+    ):
+        raise ValueError("use a private directory outside git")
+
+
 @contextmanager
 def database(write=False):
     root = folder()
@@ -202,15 +225,7 @@ def database(write=False):
     if not write and not file.exists():
         yield None
         return
-    if (
-        root.is_symlink()
-        or file.is_symlink()
-        or any(
-            (p / ".git").is_file() or (p / ".git" / "HEAD").is_file()
-            for p in [root.resolve(), *root.resolve().parents]
-        )
-    ):
-        raise ValueError("use a private directory outside git")
+    check_private_location(root)
     if write:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if os.name == "posix" and root.stat().st_mode & 0o077:
@@ -303,6 +318,7 @@ def learn(
                     (old["id"], attention.VERSION),
                 ).fetchone()
             ):
+                selection.invalidate(db)
                 attention.store(db, old["id"], system)
                 upgraded = True
             return {"status": "DUPLICATE", "id": old["id"], "attention_added": upgraded}
@@ -313,6 +329,7 @@ def learn(
             >= LIMIT
         ):
             raise ValueError("visual memory full")
+        selection.invalidate(db)
         cur = db.execute(
             "INSERT INTO lessons(label,sha,box,scene,encoder,positive,source,created,vector) VALUES(?,?,?,?,?,?,?,?,?)",
             (*key, positive, source, now(), vec),
@@ -340,6 +357,7 @@ def forget(memory_id, confirmed=False):
             (now(), memory_id),
         )
         if updated.rowcount:
+            selection.invalidate(db)
             attention.withdraw(db, memory_id)
         return {
             "status": "WITHDRAWN" if updated.rowcount else "NOT_FOUND",
@@ -364,7 +382,14 @@ def history(memory_id=None, label="", limit=10):
 
 
 def recall(
-    image_path, box=None, limit=3, *, label="", propose_only=False, locator="auto"
+    image_path,
+    box=None,
+    limit=3,
+    *,
+    label="",
+    propose_only=False,
+    locator="auto",
+    selector="auto",
 ):
     if not 1 <= limit <= 10:
         raise ValueError("limit 1..10")
@@ -373,13 +398,20 @@ def recall(
     if propose_only and (box is not None or label):
         raise ValueError("blind proposals take only an image")
     sha, im = load(image_path, box)
-    regions, used = (
-        locate(im, locator) if box is None else ([box], {"locator": "provided"})
-    )
-    result = {"regions": regions, "hits": [], "status": "PROPOSALS", **used}
+    if selector not in ("auto", "legacy", "context"):
+        raise ValueError("selector must be auto, legacy or context")
     if propose_only:
-        return result
+        regions, used = locate(im, locator)
+        return {"regions": regions, "hits": [], "status": "PROPOSALS", **used}
     with database() as db:
+        # Fit, policy and lessons must refer to the same revision, even during a write.
+        if db is not None:
+            db.execute("BEGIN")
+        fit = (
+            attention.fitted(db)
+            if box is None and locator in ("auto", "learned")
+            else None
+        )
         rows = (
             []
             if db is None
@@ -389,6 +421,14 @@ def recall(
                 (VERSION, label, label, box is not None, LIMIT),
             ).fetchall()
         )
+        if selector == "auto":
+            selector = selection.policy(db)
+    regions, used, spatial = (
+        _locate(im, locator, fit)
+        if box is None
+        else ([box], {"locator": "provided"}, None)
+    )
+    result = {"regions": regions, "hits": [], "status": "PROPOSALS", **used}
     if not rows:
         return result | {"status": "UNKNOWN"}
     full = [0, 0, *im.size]
@@ -407,12 +447,13 @@ def recall(
     scores = np.clip(vectors @ memory.T, -1, 1)
     hits = []
     blocked = []
+    alternatives = {}
     for name, scene in sorted({(r["label"], r["scene"]) for r in rows}):
         pos, neg = [], []
         for j, r in enumerate(rows):
             if (name, scene) == (r["label"], r["scene"]):
                 (pos if r["positive"] else neg).append(j)
-        best = None
+        candidates = {}
         for i, b in enumerate(boxes):
             if scene and b != full:
                 continue
@@ -440,23 +481,50 @@ def recall(
                 and rows[j]["sha"] != sha
             ):
                 priority -= 0.03 * float(np.log1p(i))
-            if best is None or priority > best["rank_score"]:
-                best = {
-                    "id": rows[j]["id"],
-                    "label": name,
-                    "box": b,
-                    "scene": bool(scene),
-                    "similarity": score,
-                    "rank_score": priority,
-                    "same_image": rows[j]["sha"] == sha,
-                    "against_id": None if n is None else rows[n]["id"],
-                    "against": round(negative, 4),
+            candidates[i] = {
+                "id": rows[j]["id"],
+                "label": name,
+                "box": b,
+                "scene": bool(scene),
+                "similarity": score,
+                "rank_score": priority,
+                "same_image": rows[j]["sha"] == sha,
+                "against_id": None if n is None else rows[n]["id"],
+                "against": round(negative, 4),
+            }
+        if candidates:
+            best = max(candidates.values(), key=lambda hit: hit["rank_score"])
+            hits.append(
+                best
+                | {
+                    "rank_score": round(best["rank_score"], 4),
+                    "similarity": round(best["similarity"], 4),
                 }
-        if best:
-            best["similarity"] = round(best["similarity"], 4)
-            best["rank_score"] = round(best["rank_score"], 4)
-            hits.append(best)
+            )
+            if not scene:
+                alternatives[name] = (pos, candidates)
     result["hits"] = sorted(hits, key=lambda h: -h["rank_score"])[:limit]
+    # Keep the class ordering and its first-stage scores intact. The second
+    # stage refines only the top object, never a scene or an explicit correction.
+    if (
+        selector == "context"
+        and spatial is not None
+        and not label
+        and hits
+        and not result["hits"][0]["scene"]
+        and not any(r["sha"] == sha for r in rows)
+    ):
+        top = result["hits"][0]
+        pos, candidates = alternatives[top["label"]]
+        choice, trace = selection.choose(
+            candidates, im.size, spatial, rows, memory, scores, pos
+        )
+        winner = candidates[choice]
+        result["selection"] = trace
+        result["hits"][0] = winner | {
+            "similarity": round(winner["similarity"], 4),
+            "rank_score": top["rank_score"],
+        }
     result["status"] = "HYPOTHESIS" if hits else "UNKNOWN"
     if blocked:
         result["counterexample"] = max(blocked, key=lambda x: x["similarity"])
