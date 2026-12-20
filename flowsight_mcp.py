@@ -40,6 +40,7 @@ import flowsight_corpus as fcorp
 import flowsight_index as fidx
 import flowsight_pixels as fpix
 import flowsight_focus as ffocus
+import flowsight_relations as frel
 import flowsight_screen as fscr
 import flowsight_timeline as ftl
 import flowsight_vlm as fvlm
@@ -233,13 +234,16 @@ def flowsight_stitch_blocks(
         'in reading order. Use point or region on the source for exact detail. '
         'Landmarks gives approximate high-contrast boxes with local colors before palette '
         'reduction (FSL1, pixels mode, min 256 chars). These may represent texture. '
-        'Queries: summary, point, scanline, region, field, instructions, find, components, edges, plane, focus, landmarks.'
+        'Relations (pixels mode, 512..16384 chars) returns FSR1 approximate contour boxes, '
+        'orientation, repeatability across five contrast thresholds, fill and mirror overlap, '
+        'local colors and relative position. Votes are not probabilities or object labels. '
+        'Queries: summary, point, scanline, region, field, instructions, find, components, edges, plane, focus, landmarks, relations.'
     ),
 )
 def flowsight_inspect_lossless(
     image_path: str,
     mode: Literal['flow', 'visual', 'pixels'] = 'flow',
-    query: Literal['summary', 'point', 'scanline', 'region', 'field', 'instructions', 'find', 'components', 'edges', 'plane', 'focus', 'landmarks'] = 'summary',
+    query: Literal['summary', 'point', 'scanline', 'region', 'field', 'instructions', 'find', 'components', 'edges', 'plane', 'focus', 'landmarks', 'relations'] = 'summary',
     x: int = 0,
     y: int = 0,
     w: int = 16,
@@ -259,9 +263,11 @@ def flowsight_inspect_lossless(
         if mode == 'pixels':
             try:
                 im = fpix.read_image(p)
-                if query in ('focus', 'landmarks'):
+                if query in ('focus', 'landmarks', 'relations'):
                     if exact:
                         return f'DENY {query} is approximate, use summary or region with exact=true'
+                    if query == 'relations':
+                        return frel.relations(im, max_chars, min(limit, frel.MAX_REGIONS))
                     encode = ffocus.focus if query == 'focus' else ffocus.landmarks
                     return encode(im, max_chars)
                 if query == 'point':
@@ -271,10 +277,10 @@ def flowsight_inspect_lossless(
                 if query in ('summary', 'region'):
                     box = (x, y, w, h) if query == 'region' else None
                     return fpix.text_map(im, box, max_chars, exact)
-                return 'DENY pixels supports summary, region, point, plane, focus and landmarks'
+                return 'DENY pixels supports summary, region, point, plane, focus, landmarks and relations'
             except fpix.ERRORS as e:
                 return f'DENY {e}'
-        if query in ('focus', 'landmarks'):
+        if query in ('focus', 'landmarks', 'relations'):
             return f'DENY {query} requires mode=pixels'
         key = hashlib.sha256(f'{p}:{p.stat().st_mtime_ns}:{mode}'.encode()).hexdigest()[:16]
         cache_dir = Path(tempfile.gettempdir()) / 'flowsight_lossless_cache'
