@@ -8,7 +8,7 @@ Exposes 10 tools (read-only over user images; private local per-PC failure loggi
   3.  flowsight_subdivide_block — Recursively split any block into sub-quarters/halves (quadtree zoom).
   4.  flowsight_stitch_blocks   — Structurally & semantically stitch blocks across real pixel seams,
                                   merging cross-seam regions and aligning per-block agent notes.
-  5.  flowsight_inspect_lossless — Query M1 lossless indices (--mode flow or --mode visual).
+  5.  flowsight_inspect_lossless — Query M1 indices or inspect photo pixels.
   6.  flowsight_screen_filters  — List ffmpeg-style screenshot filters & metadata.
   7.  flowsight_screen_run      — Run composable -vf screenshot pipeline (layout, controls, OCR, ui_diff, opt-in vlm_probe).
   8.  flowsight_screen_query    — Bounded selector query over canonical artifacts (P0, W1, K0, ambiguities, ocr, ui_diff).
@@ -38,6 +38,7 @@ import flowsight as fs
 import flowsight_blocks as fb
 import flowsight_corpus as fcorp
 import flowsight_index as fidx
+import flowsight_pixels as fpix
 import flowsight_screen as fscr
 import flowsight_timeline as ftl
 import flowsight_vlm as fvlm
@@ -114,6 +115,7 @@ mcp = _MCP_SERVER_CLASS(
         'For single screenshots: flowsight_screen_filters() / flowsight_screen_run() / flowsight_screen_query(). '
         'For high-res split/stitch analysis: flowsight_map_blocks -> flowsight_get_block -> flowsight_stitch_blocks. '
         'For FLOW programs: flowsight_inspect_lossless(mode="flow"). '
+        'For photos use flowsight_inspect_lossless(mode="pixels") then query="region" or "point". '
         'Always distinguish DEMONSTRATED measurements from INFERRED hypotheses. '
         'When assisting a user on a text-only model: explain what FlowSight observed, verify accuracy with '
         'the user via ask_user, and if the user reports a FlowSight error (OCR, missed control, layout, diff), '
@@ -221,13 +223,17 @@ def flowsight_stitch_blocks(
     description=(
         'Lossless M1 inspection for FLOW program PNGs (mode="flow", exact unquantized R/G '
         'vector field + discrete B opcodes) or <=64-color pixel art (mode="visual"). '
+        'For PNG/JPEG/WebP or FSP1/FSP85 use mode="pixels": summary or region gives a bounded '
+        'map FSM1 x y width height cols rows EXACT/APPROX RGBA8, palette and top-down rows. '
+        'Use exact=true to deny approximations. Point shows all bits. Plane gives one channel bit '
+        '(0=LSB) in a region. Coordinates are global top-left in stored orientation. '
         'Queries: summary, point, scanline, region, field, instructions, find, components, edges.'
     ),
 )
 def flowsight_inspect_lossless(
     image_path: str,
-    mode: Literal['flow', 'visual'] = 'flow',
-    query: Literal['summary', 'point', 'scanline', 'region', 'field', 'instructions', 'find', 'components', 'edges'] = 'summary',
+    mode: Literal['flow', 'visual', 'pixels'] = 'flow',
+    query: Literal['summary', 'point', 'scanline', 'region', 'field', 'instructions', 'find', 'components', 'edges', 'plane'] = 'summary',
     x: int = 0,
     y: int = 0,
     w: int = 16,
@@ -235,11 +241,28 @@ def flowsight_inspect_lossless(
     grid: bool = False,
     token: str | None = None,
     limit: int = 40,
+    max_chars: int = 2048,
+    exact: bool = False,
+    channel: Literal['R', 'G', 'B', 'A'] = 'R',
+    bit: int = 7,
 ) -> str:
     try:
         p = Path(image_path).resolve()
         if not p.is_file():
             return f'DENY file not found: {image_path}'
+        if mode == 'pixels':
+            try:
+                im = fpix.read_image(p)
+                if query == 'point':
+                    return fpix.point(im, x, y)
+                if query == 'plane':
+                    return fpix.plane(im, (x, y, w, h), channel, bit, max_chars)
+                if query in ('summary', 'region'):
+                    box = (x, y, w, h) if query == 'region' else None
+                    return fpix.text_map(im, box, max_chars, exact)
+                return 'DENY pixels supports summary, region, point and plane'
+            except fpix.ERRORS as e:
+                return f'DENY {e}'
         key = hashlib.sha256(f'{p}:{p.stat().st_mtime_ns}:{mode}'.encode()).hexdigest()[:16]
         cache_dir = Path(tempfile.gettempdir()) / 'flowsight_lossless_cache'
         cache_dir.mkdir(parents=True, exist_ok=True)
