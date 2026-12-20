@@ -881,3 +881,79 @@ Dos servidores MCP leen la misma instantánea. El evaluador comprueba que las pr
 Para una sesión experimental configura `FLOWSIGHT_VISUAL_DIR` en el proceso del servidor con la ruta absoluta de la copia entrenada y llama a `visual_recall` con `locator="coverage"`. Con `propose_only=true` se reciben las regiones sin hipótesis de clase. El campo `coverage.changed` indica si sustituyó una región. Se conservan las ocho primeras y se puede cambiar una de las dos últimas. Si la más débil ocupa menos del 8 % del fotograma o la ventaja de puntuación no supera 0,10, conserva las diez. No se consultan referencias durante esta decisión.
 
 Una corrección, rechazo o retirada que modifique la memoria invalida el ajuste de cobertura. Si falta el ajuste, el modo experimental devuelve un error. Usa `locator="learned"` para comparar con el control. Evita usar las 70 fotos de esta reserva para medir una versión que ya se haya ajustado con estos resultados. La reserva no incluye hidrantes y un acierto conjunto adicional no demuestra una mejora general.
+
+## Elegir la caja final con Decision-2
+
+```bash
+python3 -B -m pytest -q tests/test_decision.py tests/test_coverage.py tests/test_visual_memory.py tests/test_selection.py
+```
+
+**Regla de oro** · Usa una copia de Coverage-1 y conserva el panel de reserva fuera del entrenamiento. Las dos consultas deben recibir las mismas diez propuestas y devolver las mismas etiquetas en el mismo orden.
+
+La última línea de las pruebas locales del 20 de diciembre de 2026 fue
+
+```text
+26 passed in 3.05s
+```
+
+### Entrenar la elección final
+
+Desde el repositorio, con MobileNet ya instalado y la copia privada de Coverage-1 del experimento anterior, ejecuté
+
+```bash
+P="$HOME/.local/share/flowsight/selector-1220"
+D="$HOME/.local/share/flowsight/final-1220/v2"
+OPENCV_FOR_THREADS_NUM=2 python3 -B bench/decision_train.py --plan bench/decision_guard_plan.json --memory "$P/experiment" --out "$D/replay"
+```
+
+Las últimas líneas fueron
+
+```text
+2026-12-20T16:01:50+00:00 train 135 usable 106
+2026-12-20T16:01:50+00:00 decision-2 a3a060b854be5227e4e0bfdc0891b4ac9868d93b68fd9a0de7a6a96967f6a6b8
+```
+
+Para repetirlo, cambia `D` a una ubicación privada nueva fuera de Git. Puedes sustituir `$P/experiment` por la reproducción de Coverage-1. El [plan de la decisión final](decision_guard_plan.json) usa referencias de COCO val2017 y conserva los identificadores, fuentes y hashes. Las fotos se descargan por separado y se procesan en lotes de hasta diez.
+
+El entrenamiento usa las 135 fotos de ajuste del selector anterior. Solo sirven las fotos con la primera etiqueta correcta y al menos dos cajas elegibles. Cada foto tiene el mismo peso. El ajuste aprende a comparar regiones dentro de cada foto usando ocupación, geometría, ejemplos vecinos, evidencia espacial de la clase y contraejemplos. Los pesos de MobileNet permanecen fijos.
+
+### Comparar por MCP
+
+En la prueba local se usó la carpeta `experiment`. La segunda ejecución del entrenamiento generó una copia idéntica en `replay`. El siguiente comando usa la copia reproducida en el paso anterior. Se abre un par de servidores por grupo para comparar contexto y decisión final sobre los mismos bytes.
+
+```bash
+python3 -B bench/decision_eval.py --plan bench/decision_guard_plan.json --memory "$D/replay" --out "$D/paired"
+```
+
+Últimas líneas de la corrida del 20 de diciembre de 2026
+
+```text
+fresh before {'both': {'name': [106, 209], 'region': [46, 209], 'joint': [44, 209]}, 'attention': {'region': [38, 209], 'any10': [86, 209]}}
+fresh after {'both': {'name': [106, 209], 'region': [48, 209], 'joint': [46, 209]}, 'attention': {'region': [38, 209], 'any10': [86, 209]}}
+REJECTED [77595, 155291, 186296, 211042, 375278, 389316, 567886] [333772]
+```
+
+El informe `paired/report.json` separa los cambios por foto, categoría y grupo. `new_joint_ids` y `lost_ids` agregan ambos grupos. Los ficheros `control.jsonl` y `fresh.jsonl` contienen las dos predicciones completas de cada foto.
+
+| Estado | Qué hacer |
+|---|---|
+| `APPROVED` | Hubo una ganancia conjunta en reserva y ninguna pérdida protegida. Revisar antes de activar. |
+| `UNCHANGED` | Conservar el selector anterior. |
+| `NO_FRESH_GAIN` | Solo hubo avances sobre imágenes vistas durante el desarrollo. Conservar el selector anterior. |
+| `REJECTED` | Se perdió un acierto protegido. Inspeccionar los identificadores y mantener el control. |
+
+### Resultado y uso experimental
+
+La primera versión, conservada en el commit `c712494` con [su plan](decision_plan.json), mejoró de 28 a 33 aciertos conjuntos sobre 70 imágenes de ajuste. En 78 fotos nuevas bajó de 38 a 36. Tras analizar las pérdidas de un avión y un elefante, Decision-2 conserva la caja de contexto si cualquiera de las dos cajas toca tres o más bordes. El [segundo plan](decision_guard_plan.json) agrupa las 148 imágenes anteriores como control. Los pesos aprendidos son los mismos y la regla se verificó con otra reserva.
+
+| Panel de Decision-2 | Contexto | Decisión | Ganancias | Pérdidas |
+|---|---:|---:|---:|---:|
+| Control, 148 fotos | 66 | 70 | 4 | 0 |
+| Reserva con filtro original, 92 fotos | 36 | 38 | 3 | 1 |
+| Reserva con tamaños extremos, 117 fotos | 8 | 8 | 0 | 0 |
+
+El campo `standard_count` marca el final de las 92 fotos con el filtro original, de las cuales 86 son gatos. Las otras 117 contienen objetos fuera del intervalo de tamaño original, con un mínimo de 14 píxeles por lado y del 0,2 % de la superficie del fotograma. La reserva ya se evaluó y debe excluirse de futuras reservas independientes. El caso COCO 333772 perdió precisión al pasar de IoU 0,633 a 0,485. Por ello Decision-2 sigue siendo experimental.
+
+Para reproducir una consulta aislada, inicia el servidor MCP con `FLOWSIGHT_VISUAL_DIR` apuntando a la copia privada de Decision-2. En `visual_recall` usa una foto completa, `locator="coverage"` y `selector="decision"`. Para el control cambia únicamente el selector a `context`. El modo `auto` permanece sin cambios. No uses la instantánea de Decision-1 con el código de Decision-2. Una enseñanza, rechazo o retirada que cambie la memoria invalida ambos ajustes de localización y decisión.
+
+La traza `selection` explica el resultado de contexto. La traza `decision` indica si se sustituyó esa caja y por qué. La ventaja mínima sobre el contexto es 0,07 y sobre el segundo candidato es 0,02. Se conserva la elección anterior cuando la caja original ocupa menos del 8 % del fotograma. Una caja que representa la foto completa no puede desplazarla. Los márgenes son puntuaciones relativas. La traza puede faltar en escenas, imágenes ya corregidas y consultas de propuestas ciegas.
