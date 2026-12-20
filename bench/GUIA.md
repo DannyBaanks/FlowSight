@@ -705,3 +705,60 @@ report 68 photos reports/pixels-local/birds/attention1/index.html
 Abre el HTML junto a sus archivos originales. Verde indica anotación y naranja predicción. En las fotos de maestros puedes activar en azul la primera región de FlowSight. Las vistas de evaluación muestran las 60 fotos reservadas. En la vista con ocho lecciones se comparan solo las 48 de objetos.
 
 **Trampas.** `blind1`, `blind5` y `blind10` cuentan fotos de objeto con una caja correcta entre las primeras propuestas. `name` exige el nombre en la primera recuperación. `joint` exige además la caja correcta. En este piloto la atención ganó en cinco y diez propuestas y en el acierto conjunto, pero perdió aciertos en la primera propuesta y en el nombre aislado del objeto. La recuperación cambia tanto la selección de ventanas como su prioridad. Los maestros se evaluaron sobre ocho fotos elegidas de clases conocidas. No se ha demostrado que dos modelos sin referencia puedan sustituir una corrección verificada. Los recibos se conservan como evidencia de ejecución local. El evaluador consume registros locales de confianza y no autentica por sí mismo un archivo aportado por terceros.
+
+## Ciclo de una hora con dos maestros
+
+```bash
+systemctl --user is-active flowsight-20261220a flowsight-report-20261220a
+```
+
+**Regla de oro.** Mantén apartadas las 20 pruebas finales. Usa una ejecución y una memoria nuevas cada vez. Comprueba la fase del experimento antes de interpretar el resultado.
+
+```text
+active
+active
+```
+
+Esta salida se obtuvo durante el aprendizaje. Abre `reports/pixels-local/hour-20261220a.html` en el navegador. Se actualiza cada 25 segundos. Elige un lote para ver las categorías. Los archivos de la ejecución están en la carpeta del mismo nombre sin extensión.
+
+| Fase en `status.json` | Qué consultar |
+|---|---|
+| Entrenando o midiendo control | `informe.md` y el tablero muestran avances provisionales. |
+| Evaluación final | Espera la comparación entre la memoria inicial y la que aprendió. |
+| Finalizado | Lee la comparación en `informe.md`. Comprueba los archivos con el manifiesto `SHA256SUMS.txt` de la carpeta. |
+| Interrumpido | Consulta el último evento en `events.jsonl` y el diario del servicio. Conserva la evidencia parcial. |
+
+El proceso guarda `plan.json` con semilla, orden, modelos e identificadores. Los eventos encadenados guardan las anotaciones, SHA-256 de las fotos, predicciones, respuestas de los maestros y decisiones del MCP. Para reproducir una entrada, descarga el identificador desde la revisión registrada y comprueba su hash antes de usarla. Las respuestas externas pueden cambiar. Los JPEG nuevos se procesan en memoria y se liberan al cerrar el lote. El control se conserva en memoria durante la hora. Las fotos del piloto anterior permanecen intactas.
+
+### Cómo leer las mediciones
+
+Cada lote reúne diez fotos públicas. Qwen y DeepSeek reciben cada foto por separado con las clases posibles. FlowSight propone regiones sin conocer la etiqueta. Los maestros revisan después los resultados numéricos de FlowSight. Esa revisión queda registrada y no altera sus votos. El MCP solo recibe ejemplos positivos con acuerdo de los maestros y confirmación de COCO. Para objetos, las cajas deben alcanzar IoU de 0,50 entre sí y con la referencia, incluida la caja media frente a la referencia. Para playa y montaña se exigen dos descripciones de respaldo y el cuadro completo.
+
+- **Acierto** divide nombres correctos entre fotos de la categoría objetivo. **Precisión** divide nombres correctos entre veces que FlowSight predijo esa categoría. Se puntúa un objetivo por foto aunque aparezcan varios objetos.
+- **RAG** recupera ejemplos con diez ventanas fijas y el cuadro completo. **Atención 1 y 10** indican si la primera zona o alguna de las diez localizó el objeto. **Combinado** usa atención y recuperación. El acierto conjunto exige nombre y zona correctos en el primer resultado. Las escenas solo puntúan por nombre.
+- **Control** compara las mismas ocho fotos de objetos y dos de paisajes después de cada lote. `batches.jsonl` separa cambios respecto al lote anterior y al inicio. Los tokens por mejora dividen el consumo declarado por los nuevos aciertos conjuntos menos los perdidos. Un guion indica consumo incompleto o mejora neta nula o negativa.
+- **Prueba final** compara ambas memorias sobre otras 20 fotos abiertas al terminar la hora. El último lote puede quedar parcial y figurar solo en los eventos. El control es pequeño y se observa repetidamente. Usa la prueba final para estimar si el cambio se transfiere a fotos nuevas.
+
+### Repetir en este equipo
+
+Prepara MobileNet y el piloto de COCO con los comandos de descarga anteriores. En `reports/pixels-local/birds/` deben estar también `annotations.json` y `captions.json`, correspondientes a `instances_val2017.json` y `captions_val2017.json` de la [revisión de COCO usada](https://huggingface.co/datasets/merve/coco/tree/9e50abcdc1361852f34841af4939cbcd2d37c92f/annotations). El programa verifica sus hashes. ISyCode debe tener configurado Adaption. Cada ejecución envía fotografías públicas a dos modelos y consume tokens que pueden tener costo.
+
+Estos son los lanzamientos desde la raíz de ISyCo. Para repetir, sustituye `20261220a` por un identificador alfanumérico nuevo en la variable `id`. Mantén la sesión activa, la máquina despierta y la conexión disponible. La ventana de aprendizaje comienza tras el control inicial y dura 3600 segundos. El servicio tiene un límite de 4500 segundos para incluir preparación y evaluación.
+
+```bash
+fs="$HOME/Development/ISyCo_Git/FlowSight"; isy="$HOME/Development/ISyCo_Git/ISyCode"
+export PYTHONPATH="$fs/bench:$isy/src"
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENCV_FOR_THREADS_NUM=2
+set -eo pipefail
+umask 077
+id=20261220a
+systemd-run --user --unit="flowsight-$id" --description="FlowSight COCO visual lesson hour $id" --property=WorkingDirectory="$PWD" --property=RuntimeMaxSec=4500 --property=TimeoutStopSec=20 --property=Nice=5 --property=UMask=0077 --property=MemoryMax=2400M --property=CPUQuota=300% --property=Restart=no --setenv="PYTHONPATH=$PYTHONPATH" --setenv=OPENBLAS_NUM_THREADS=1 --setenv=OPENCV_FOR_THREADS_NUM=2 --setenv=OMP_NUM_THREADS=1 -- /usr/bin/taskset -c 0-3 /usr/bin/python3 -B -u "$fs/bench/visual_hour.py" --send-public-coco --run-id "$id"
+systemd-run --user --unit="flowsight-report-$id" --description="FlowSight live metrics $id" -p WorkingDirectory="$fs" -p UMask=0077 -p Nice=10 -p RuntimeMaxSec=4500 -- /usr/bin/python3 -B bench/hour_report.py "reports/pixels-local/hour-$id" --watch
+```
+
+```text
+Running as unit: flowsight-20261220a.service; invocation ID: 98f4269e254145538b9a8d2aed455a2c
+Running as unit: flowsight-report-20261220a.service; invocation ID: eac611d638d34fc09b5f0f9878d8b368
+```
+
+Las dos bases SQLite quedan en `~/.local/share/flowsight/hour-20261220a/`. La carpeta `frozen` contiene las 40 lecciones iniciales y `learner` incorpora las nuevas. Para consultar la segunda desde un MCP independiente usa esa carpeta como `FLOWSIGHT_VISUAL_DIR`. La memoria diaria permanece separada. No se ajustan los pesos de los modelos.

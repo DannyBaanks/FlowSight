@@ -123,3 +123,67 @@ def test_prediction_before_teaching_and_holdout(tmp_path, monkeypatch):
         json.loads((tmp_path / "status.json").read_text())["last_event_sha256"]
         == previous
     )
+
+
+def test_deadline_keeps_final_images_sealed_and_separates_memories(
+    tmp_path, monkeypatch
+):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    import hour_report
+
+    run = h.Run(tmp_path)
+    sequence = []
+
+    class Dummy:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def configured(self):
+            return True
+
+    fake = SimpleNamespace(
+        MODELS=["a", "b"],
+        Provider=Dummy,
+        ProviderNetworkOwner=Dummy,
+        WorkspaceAuthority=Dummy,
+        _register_saved_key_reader=lambda root: None,
+    )
+    monkeypatch.setitem(sys.modules, "attention_teachers", fake)
+
+    @asynccontextmanager
+    async def client(path):
+        async def call(tool, **args):
+            key = int(Path(args["image_path"]).read_bytes())
+            sequence.append((path.name, key))
+            assert tool == "recall"
+            return {"regions": [sample()["box"]], "hits": []}
+
+        yield call
+
+    monkeypatch.setattr(h, "client", client)
+    monkeypatch.setattr(h, "read_rows", lambda _: [])
+    monkeypatch.setattr(h, "get_bytes", lambda *a: b"{}")
+    rows = [sample() | {"id": i} for i in range(40)]
+    monkeypatch.setattr(h, "pool", lambda *a: (rows[:20], rows[20:30], rows[30:]))
+
+    async def download(group):
+        return [(r, str(r["id"]).encode()) for r in group]
+
+    monkeypatch.setattr(run, "download", download)
+    timeout = asyncio.timeout
+    monkeypatch.setattr(h.asyncio, "timeout", lambda seconds: timeout(0.02))
+
+    async def loop(*args):
+        assert all(k >= 20 for _, k in sequence)
+        await asyncio.sleep(2)
+
+    monkeypatch.setattr(run, "loop", loop)
+    asyncio.run(run.execute(tmp_path / "isolated"))
+    for name in ("learner", "frozen"):
+        assert {v for group, v in sequence if group == name and v < 20} == set(
+            range(20)
+        )
+    assert run.final["before"] == run.final["after"]
+    assert hour_report.analyze(tmp_path)["done"]
