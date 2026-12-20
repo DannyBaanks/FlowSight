@@ -137,6 +137,20 @@ def attention_input(im):
 
 
 def locate(im, locator):
+    if locator == "grid":
+        # Fixed ten-window retrieval control, independent of learned attention
+        # and saliency. The full frame is appended by recall as usual.
+        w, h = im.size
+        windows = []
+        for fraction, offsets in ((0.5, (0, 0.5, 1)), (0.75, (0.5,))):
+            a, b = round(w * fraction), round(h * fraction)
+            if min(a, b) >= 8:
+                windows.extend(
+                    [round((w - a) * x), round((h - b) * y), a, b]
+                    for y in offsets
+                    for x in offsets
+                )
+        return windows, {"locator": "grid"}
     if locator not in ("auto", "baseline", "learned"):
         raise ValueError("locator must be auto, baseline or learned")
     if locator != "baseline":

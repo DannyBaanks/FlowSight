@@ -58,16 +58,11 @@ def review_prompt(data, boxes):
 
 
 async def ask(owner, provider, data, prompt):
-    image = "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
-    messages = [
-        {
-            "role": "user",
-            "content": [
-                {"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {"url": image}},
-            ],
-        }
-    ]
+    content = [{"type": "text", "text": prompt}]
+    if data is not None:
+        image = "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
+        content.append({"type": "image_url", "image_url": {"url": image}})
+    messages = [{"role": "user", "content": content}]
     material = {
         "operation": "chat.completions",
         "messages": messages,
@@ -94,6 +89,7 @@ async def ask(owner, provider, data, prompt):
     return {
         "receipt": outcome.receipt.receipt_id,
         "text": str(reply.get("text", ""))[:3000],
+        "usage": reply.get("usage"),
     }
 
 
