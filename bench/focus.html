@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FlowSight · Laboratorio de enfoque</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f0f3fb;color:#172449;font:16px/1.48 Ubuntu,system-ui,sans-serif;margin:0}
+main{max-width:1540px;padding:3vw 4vw;margin:auto}
+header,nav,figcaption,footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+header{font-size:18px;color:#34408e}
+b{display:flex;align-items:center;gap:9px}
+svg{width:32px;height:32px}
+h1{font-size:clamp(34px,4vw,66px);line-height:1.05;letter-spacing:-.045em;margin:.8em 0 .45em}
+select,summary,label{cursor:pointer;font:inherit}
+select{font-weight:500;max-width:100%;padding:10px 32px 10px 12px;color:inherit;background:white;border:1px solid #9faace;border-radius:7px}
+input{width:19px;height:19px;accent-color:#4642cb;margin:0 8px 0 0;vertical-align:middle}
+section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:24px 0}
+figure{margin:0;background:#fff;border-radius:12px;overflow:hidden}
+figcaption{padding:14px 16px;font-size:18px;font-weight:600}
+figcaption span{font-weight:400;color:#464c72;font-size:15px}
+figure div{position:relative}
+canvas,img{display:block;width:100%}
+canvas{position:absolute;inset:0;height:100%}
+figure+figure img{image-rendering:pixelated}
+figure:last-child{background:#30369a;color:white}
+figure:last-child span{color:#e5e9ff}
+p{margin:0;padding:12px 16px;font-variant-numeric:tabular-nums}
+footer{color:#465479}
+details{margin-top:28px;background:#dee4f7;padding:15px 20px;border-radius:10px}
+summary{font-weight:600}
+pre{background:#182445;color:#ecf4ff;padding:16px;font:14px/1.1 monospace;overflow:auto;max-height:390px;border-radius:6px}
+@media(max-width:850px){section{grid-template-columns:1fr}main{padding:24px 5vw}header{font-size:15px}h1{margin-top:32px}}
+</style>
+<main>
+<header><b><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3"><path d="M3 11V3H11M21 3H29V11M29 21V29H21M11 29H3V21M16 8V24M8 16H24"/></svg>FlowSight</b><span id="cap"></span></header>
+<h1>¿Dónde conviene ampliar?</h1>
+<nav><select id="scene" aria-label="Escena"></select><label><input id="marks" type="checkbox">Marcar ampliaciones en el original</label></nav>
+<section>
+<figure><figcaption>Original <span id="size"></span></figcaption><div><img alt="Escena de referencia"><canvas aria-hidden="true"></canvas></div><p id="count"></p></figure>
+<figure><figcaption>Cuadrícula uniforme <span></span></figcaption><img alt="Reconstrucción uniforme"><p></p></figure>
+<figure><figcaption>Enfoque aprendido <span></span></figcaption><img alt="Reconstrucción adaptativa"><p></p></figure>
+</section>
+<footer>Un error menor indica colores más cercanos al original. Se mide en RGB de 0 a 255 sobre toda la imagen.</footer>
+<details><summary>Leer el texto que recibe el agente</summary>
+<p>Cada símbolo representa un color RGBA. Cada + se amplía con una línea de nueve símbolos al final del mapa. Lee los parches de 3 × 3 por filas, en orden de aparición.</p>
+<pre tabindex="0"></pre></details>
+</main>
+<script>
+const data=__DATA__;
+const $=s=>document.querySelector(s), select=$('#scene'), marks=$('#marks');
+data.forEach((d,i)=>select.add(new Option(d.name,i)));
+function update(){
+ const d=data[select.selectedIndex], text=d.learned.text, lines=text.split('\n');
+ const [,,,cols,rows]=lines[0].split(' ').map(Number);
+ $('#cap').textContent='Hasta '+d.budget+' caracteres por mapa';
+ $('#size').textContent=d.width+' × '+d.height;
+ $('img').src='data:image/png;base64,'+d.original;
+ const canvas=$('canvas'), ctx=canvas.getContext('2d');
+ canvas.width=cols*24; canvas.height=rows*24;
+ let count=0;
+ lines.slice(2,2+rows).forEach((line,y)=>[...line].forEach((c,x)=>{
+  if(c!=='+')return;
+  count++;
+  if(marks.checked){
+   ctx.fillStyle='#ffdf4855';ctx.fillRect(x*24,y*24,24,24);
+   ctx.strokeStyle='#352851';ctx.lineWidth=4;ctx.strokeRect(x*24+2,y*24+2,20,20);
+   ctx.strokeStyle='#ffe763';ctx.lineWidth=2;ctx.strokeRect(x*24+2,y*24+2,20,20);
+  }
+ }));
+ $('#count').textContent=count+' de '+cols*rows+' celdas ampliadas';
+ document.querySelectorAll('figure+figure').forEach((fig,i)=>{
+  const r=i?d.learned:d.uniform;
+  fig.querySelector('img').src='data:image/png;base64,'+r.image;
+  fig.querySelector('span').textContent=r.text.length+' caracteres';
+  fig.querySelector('p').textContent='Error medio de '+r.mae.toFixed(3).replace('.',',');
+ });
+ $('pre').textContent=text;
+}
+select.onchange=marks.onchange=update;update();
+</script></html>

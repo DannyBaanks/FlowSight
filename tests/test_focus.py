@@ -25,7 +25,7 @@ def test_packet(w, h, budget, monkeypatch):
     monkeypatch.setattr(fs, "MODEL", Path("absent"))
     assert len(text.encode("ascii")) <= budget
     assert len(plan.encode()) <= budget
-    assert text.count("+") == plan.k
+    assert text.count("+") <= plan.k
     # Independent reconstruction by expanding *both* candidates, then choosing
     # pixels. Also validates the trainer's additive gain calculation at ties.
     mask = np.zeros_like(plan.base)
@@ -38,6 +38,14 @@ def test_packet(w, h, budget, monkeypatch):
                         expand(plan.colors[plan.base]))
     np.testing.assert_array_equal(fs.render(text), expected)
     np.testing.assert_array_equal(fs.render(plan.encode()), expand(plan.colors[plan.uniform]))
+
+
+def test_constant_patches_cost_one_symbol():
+    plan = fs.Plan(Image.new("RGBA", (240, 180), "purple"))
+    assert plan.k > 0
+    text = plan.encode(plan.picks(fs.weights()))
+    assert "+" not in text
+    assert fs.render(text).getcolors() == [(240*180, (128, 0, 128, 255))]
 
 
 def test_invalid():
@@ -81,6 +89,8 @@ def test_mcp_and_cli(tmp_path):
     assert text.startswith("FSA1") and len(text) <= 768
     assert inspect(src, mode="pixels", query="focus", exact=True).startswith("DENY")
     assert inspect(src, query="focus").startswith("DENY")
+    assert inspect(src, mode="pixels", query="landmarks", exact=True).startswith("DENY")
+    assert inspect(src, mode="pixels", query="landmarks", max_chars=256) == fs.landmarks(sample(), 256)
     assert fs.main(["map", src, out, "--budget", "768"]) == 0
     assert fs.main(["map", src, out]) == 2
     assert Path(out).read_text() == text
@@ -88,3 +98,16 @@ def test_mcp_and_cli(tmp_path):
     assert fs.px.read_image(png).tobytes() == fs.render(text).tobytes()
     assert fs.main(["vector", out, vec]) == 0
     assert Path(vec).read_text() == fs.vector(text)
+
+
+def test_landmarks_use_local_colors_and_boundaries():
+    im = Image.new("RGBA", (160, 90), "black")
+    im.paste("red", (96, 18, 101, 32))
+    im.paste("yellow", (5, 5, 20, 9))
+    text = fs.landmarks(im, 256)
+    assert len(text) <= 256 and "ffff00" in text
+    assert "ff0000" in fs.landmarks(im)
+    im.putalpha(0)
+    assert len(fs.landmarks(im).splitlines()) == 2
+    with pytest.raises(ValueError):
+        fs.landmarks(im, 255)

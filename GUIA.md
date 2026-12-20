@@ -6,6 +6,8 @@ mkdir -p reports/pixels-local/guia && python3 bench/pixel_roundtrip.py evidence/
 
 # Laboratorio de píxeles
 
+Para comparar el enfoque aprendido con una cuadrícula uniforme, exportar el mosaico a ISyVG o probar un agente de texto en ISyCode, abre la [guía de enfoque](bench/GUIA.md).
+
 Desde la raíz de FlowSight, con las dependencias de requirements.txt, abre el archivo editor.html generado arriba en un navegador con DecompressionStream. Arrastra la barra para comparar el mapa textual con la imagen. Selecciona un píxel con un clic o las flechas. Cambia de canal y de bit para inspeccionar las diferencias más pequeñas. En RGBA16 la vista muestra los ocho bits altos y el lector numérico conserva los dieciséis.
 
 Cambia la ruta de entrada por una fotografía para repetirlo. Usa una carpeta de salida nueva en cada sesión. El HTML es autónomo y contiene todos los píxeles, también los transparentes. Los siguientes ejemplos usan la captura incluida en el repositorio. Los tamaños pueden cambiar con las versiones de las bibliotecas.

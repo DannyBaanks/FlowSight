@@ -86,8 +86,9 @@ def ask(folder, name):
     if result.returncode:
         raise SystemExit(f"ISyCode exit {result.returncode}, see {name}.log")
     response = json.loads(result.stdout)
-    assert response["tool_calls"] == 0 and len(response["provider_receipts"]) == 1
-    print(name, score(response["answer"]), flush=True)
+    if response["tool_calls"] != 0 or len(response["provider_receipts"]) != 1:
+        raise ValueError("expected exactly one provider request without tools")
+    print(name, score(response["answer"]), response["usage"], flush=True)
 
 
 if __name__ == "__main__":

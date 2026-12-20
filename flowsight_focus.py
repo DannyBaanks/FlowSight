@@ -126,10 +126,14 @@ class Plan:
             ids = np.sort(selected)
             if len(ids) != self.k or len(set(ids)) != self.k or ids[0] < 0 or ids[-1] >= grid.size:
                 raise ValueError("invalid refinement indices")
+            # A constant patch can be represented by its own single symbol.
+            # It may differ from the original coarse color. Keep that change.
+            tiles = _tiles(self.fine[:, :, None], 3).reshape(-1, 9)
+            codes.flat[ids] = alphabet[tiles[ids, 0]]
+            ids = ids[np.any(tiles[ids] != tiles[ids, :1], axis=1)]
             codes.flat[ids] = b"+"
         lines.extend(row.tobytes().decode("ascii") for row in codes)
         if selected is not None:
-            tiles = _tiles(self.fine[:, :, None], 3).reshape(-1, 9)
             lines.extend(row.tobytes().decode("ascii") for row in alphabet[tiles[ids]])
         text = "\n".join(lines)
         if len(text) > self.budget:
@@ -140,6 +144,49 @@ class Plan:
 def focus(im, budget=2048):
     plan = Plan(im, budget)
     return plan.encode(plan.picks(weights()))
+
+
+def landmarks(im, budget=512):
+    """Summarize strong local deviations before palette reduction. No class labels."""
+    from PIL import ImageFilter
+    from scipy import ndimage
+
+    if not 256 <= budget <= px.MAX_TEXT:
+        raise ValueError("landmark budget must be 256..16384 characters")
+    preview = im.preview() if isinstance(im, px.Raster16) else im
+    w, h = px._size(*preview.size)
+    scale = min(1, 160/max(w, h))
+    cols, rows = max(1, round(w*scale)), max(1, round(h*scale))
+    sample = preview.convert("RGBA").resize((cols, rows), Image.Resampling.BOX)
+    # Composite on neutral grey so invisible colors cannot create landmarks.
+    rgb = Image.alpha_composite(Image.new("RGBA", sample.size, "#808080"), sample).convert("RGB")
+    pixels = np.asarray(rgb)
+    bg = np.asarray(rgb.filter(ImageFilter.GaussianBlur(4)), np.int16)
+    delta = np.abs(pixels-bg).mean(axis=2)
+    mask = delta >= max(16., np.percentile(delta, 99))
+    padded = np.pad(mask, 2)
+    closed = ndimage.binary_closing(padded, iterations=2)[2:-2, 2:-2]
+    labels, _ = ndimage.label(closed)
+    lines = [f"FSL1 {w} {h} APPROX RGB8 over grey. Local contrast, not object IDs.",
+             "x,y,w,h pixels from top left | peak/255 | mean RGB top/mid/bottom | most chromatic RGB"]
+    regions = []
+    for i, box in enumerate(ndimage.find_objects(labels), 1):
+        selected = (labels[box] == i) & mask[box]
+        if selected.sum() >= 3:
+            regions.append((delta[box][selected].max(), box))
+    for peak, (y, x) in sorted(regions, key=lambda pair: -pair[0]):
+        crop = rgb.crop((x.start, y.start, x.stop, y.stop))
+        bands = crop.resize((1, 3), Image.Resampling.BOX)
+        means = "/".join(bytes(color).hex() for color in np.asarray(bands))
+        colors = pixels[y, x].reshape(-1, 3)
+        vivid = colors[np.ptp(colors, axis=1).argmax()].tobytes().hex()
+        left, top = x.start*w//cols, y.start*h//rows
+        width, height = x.stop*w//cols-left, y.stop*h//rows-top
+        line = f"{left},{top},{width},{height} | {peak:.0f} | {means} | {vivid}"
+        if len("\n".join([*lines, line])) > budget:
+            break
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def decode_grid(text):
@@ -225,9 +272,12 @@ def main(argv=None):
 
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
-    for action in ("map", "render", "vector"):
+    for action in ("map", "render", "vector", "landmarks"):
         sp = sub.add_parser(action)
         sp.add_argument("source")
+        if action == "landmarks":
+            sp.add_argument("--budget", type=int, default=512)
+            continue
         sp.add_argument("output")
         if action == "map":
             sp.add_argument("--budget", type=int, default=2048)
@@ -235,6 +285,9 @@ def main(argv=None):
                             default="learned")
     args = parser.parse_args(argv)
     try:
+        if args.action == "landmarks":
+            print(landmarks(px.read_image(args.source), args.budget))
+            return 0
         if args.action == "map":
             p = Plan(px.read_image(args.source), args.budget)
             if args.policy == "uniform":
