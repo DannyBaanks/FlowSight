@@ -172,8 +172,7 @@ def test_deadline_keeps_final_images_sealed_and_separates_memories(
         return [(r, str(r["id"]).encode()) for r in group]
 
     monkeypatch.setattr(run, "download", download)
-    timeout = asyncio.timeout
-    monkeypatch.setattr(h.asyncio, "timeout", lambda seconds: timeout(0.02))
+    monkeypatch.setattr(h, "TRAIN_SECONDS", 0.02)
 
     async def loop(*args):
         assert all(k >= 20 for _, k in sequence)

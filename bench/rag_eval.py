@@ -134,6 +134,9 @@ if __name__ == "__main__":
     with closing(rag.open_index(rag.database())) as db:
         report = evaluate(db)
     with rag.database().open("rb") as f:
-        report["db_sha256"] = hashlib.file_digest(f, "sha256").hexdigest()
+        checksum = hashlib.sha256()
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            checksum.update(block)
+        report["db_sha256"] = checksum.hexdigest()
     rag.px._write(args.out, (json.dumps(report, ensure_ascii=False) + "\n").encode())
     print(json.dumps(report["summary"], sort_keys=True))
