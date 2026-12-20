@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """FlowSight MCP Server (mcp 2.x stdio) — Text-only visual peripheral.
 
-Exposes 10 tools (read-only over user images; private local per-PC failure logging):
+Selected tools (read-only over user images; private local per-PC failure logging):
   1.  flowsight_map_blocks      — Split high-res images/photos (e.g. 1920x1080) into
                                   halves or quarters with shared global palette & error metrics.
   2.  flowsight_get_block       — Inspect a single block (color map + Sobel edge map + regions).
@@ -42,6 +42,7 @@ import flowsight_pixels as fpix
 import flowsight_focus as ffocus
 import flowsight_relations as frel
 import flowsight_space as fspace
+import flowsight_rag as frag
 import flowsight_screen as fscr
 import flowsight_timeline as ftl
 import flowsight_vlm as fvlm
@@ -119,6 +120,7 @@ mcp = _MCP_SERVER_CLASS(
         'For high-res split/stitch analysis: flowsight_map_blocks -> flowsight_get_block -> flowsight_stitch_blocks. '
         'For FLOW programs: flowsight_inspect_lossless(mode="flow"). '
         'For photos use flowsight_inspect_lossless(mode="pixels") then query="region" or "point". '
+        'For analogies with synthetic geometric scenes use flowsight_recall. Cite its scene IDs. '
         'Always distinguish DEMONSTRATED measurements from INFERRED hypotheses. '
         'When assisting a user on a text-only model: explain what FlowSight observed, verify accuracy with '
         'the user via ask_user, and if the user reports a FlowSight error (OCR, missed control, layout, diff), '
@@ -530,6 +532,22 @@ def flowsight_index_add(
             lines.append(f'  [ERR] {err["path"]}: {err["error"]}')
         return '\n'.join(lines)
     except (ValueError, OSError) as e:
+        return f'DENY {e}'
+
+
+@mcp.tool(
+    description=(
+        'Read-only local RAG over synthetic RGB-D scenes with two colored shapes. '
+        'Provide a question, a local image_path or both. Retrieves by multilingual embeddings, '
+        'text and spatial color similarity. Cite S IDs and distinguish examples from observations. '
+        'Each example has a twin with identical pixels and reversed depth. Never infer actual '
+        'depth from the retrieved labels. Does not index or upload the query image.'
+    ),
+)
+def flowsight_recall(query: str = '', image_path: str = '', limit: int = 3, max_chars: int = 1800) -> str:
+    try:
+        return frag.recall(query, image_path, limit, max_chars)
+    except frag.ERRORS as e:
         return f'DENY {e}'
 
 
