@@ -39,6 +39,7 @@ import flowsight_blocks as fb
 import flowsight_corpus as fcorp
 import flowsight_index as fidx
 import flowsight_pixels as fpix
+import flowsight_focus as ffocus
 import flowsight_screen as fscr
 import flowsight_timeline as ftl
 import flowsight_vlm as fvlm
@@ -227,13 +228,16 @@ def flowsight_stitch_blocks(
         'map FSM1 x y width height cols rows EXACT/APPROX RGBA8, palette and top-down rows. '
         'Use exact=true to deny approximations. Point shows all bits. Plane gives one channel bit '
         '(0=LSB) in a region. Coordinates are global top-left in stored orientation. '
-        'Queries: summary, point, scanline, region, field, instructions, find, components, edges.'
+        'Focus (pixels only, 512..16384 chars) returns approximate FSA1 w h cols rows, '
+        'an RGBA8 palette, then rows. Each + consumes one trailing 3x3 row-major patch '
+        'in reading order. Use point or region on the source for exact detail. '
+        'Queries: summary, point, scanline, region, field, instructions, find, components, edges, plane, focus.'
     ),
 )
 def flowsight_inspect_lossless(
     image_path: str,
     mode: Literal['flow', 'visual', 'pixels'] = 'flow',
-    query: Literal['summary', 'point', 'scanline', 'region', 'field', 'instructions', 'find', 'components', 'edges', 'plane'] = 'summary',
+    query: Literal['summary', 'point', 'scanline', 'region', 'field', 'instructions', 'find', 'components', 'edges', 'plane', 'focus'] = 'summary',
     x: int = 0,
     y: int = 0,
     w: int = 16,
@@ -253,6 +257,10 @@ def flowsight_inspect_lossless(
         if mode == 'pixels':
             try:
                 im = fpix.read_image(p)
+                if query == 'focus':
+                    if exact:
+                        return 'DENY focus is approximate, use summary or region with exact=true'
+                    return ffocus.focus(im, max_chars)
                 if query == 'point':
                     return fpix.point(im, x, y)
                 if query == 'plane':
@@ -260,9 +268,11 @@ def flowsight_inspect_lossless(
                 if query in ('summary', 'region'):
                     box = (x, y, w, h) if query == 'region' else None
                     return fpix.text_map(im, box, max_chars, exact)
-                return 'DENY pixels supports summary, region, point and plane'
+                return 'DENY pixels supports summary, region, point, plane and focus'
             except fpix.ERRORS as e:
                 return f'DENY {e}'
+        if query == 'focus':
+            return 'DENY focus requires mode=pixels'
         key = hashlib.sha256(f'{p}:{p.stat().st_mtime_ns}:{mode}'.encode()).hexdigest()[:16]
         cache_dir = Path(tempfile.gettempdir()) / 'flowsight_lossless_cache'
         cache_dir.mkdir(parents=True, exist_ok=True)

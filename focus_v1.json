@@ -1,0 +1,33 @@
+{
+  "features": [
+    "contrast",
+    "peak",
+    "gain_mae",
+    "gain_mse",
+    "local_edge",
+    "surround",
+    "chroma",
+    "chroma_change",
+    "coarse_error",
+    "fine_error"
+  ],
+  "weights": [
+    0.0267307,
+    0.0104825,
+    0.99567361,
+    -0.016169,
+    -0.01107659,
+    -0.04075104,
+    0.0008975,
+    0.00502291,
+    0.05786575,
+    -0.0488917
+  ],
+  "objective": "0.5 global RGB MAE + 0.5 foreground RGB MAE",
+  "scenes": [
+    0,
+    95
+  ],
+  "seed": 1219,
+  "budget": 2048
+}
