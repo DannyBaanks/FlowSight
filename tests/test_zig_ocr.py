@@ -18,6 +18,22 @@ def _has_zig_ocr() -> bool:
     return bool(bin_path and atlas_path)
 
 
+@pytest.mark.skipif(not _has_zig_ocr(), reason="requires Zig OCR")
+@pytest.mark.parametrize("font_name", ["DejaVuSansMono", "LiberationMono-Regular", "NotoSansMono-Regular"])
+@pytest.mark.parametrize("size", [16, 20, 22])
+def test_code_spacing_and_horizontal_strokes(font_name, size):
+    font_path = os.path.join(os.path.dirname(__file__), "..", "zig_ocr", "fonts", font_name + ".ttf")
+    font = ImageFont.truetype(font_path, size)
+    lines = ["retry_count - next_step", "return current_user", "upper-bound — lower_bound",
+             "file_name ~ build_id"]
+    im = Image.new("RGB", (560, 170), "#141620")
+    draw = ImageDraw.Draw(im)
+    for i, line in enumerate(lines):
+        draw.text((15, 12 + i * 36), line, font=font, fill="white")
+    result = flowsight_ocr.run_ocr(np.asarray(im), 0, 0, "code", backend="zig")
+    assert [item["text"] for item in result["items"]] == lines
+
+
 @pytest.mark.skipif(not _has_zig_ocr(), reason="flowsight-ocr-zig binary or atlas.fsoa not built")
 def test_zig_ocr_reads_spanish_punctuation_and_spacing():
     img = Image.new("RGB", (800, 160), (12, 18, 26))

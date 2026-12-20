@@ -1256,8 +1256,22 @@ fn matchOrSplitGlyph(
         }
     }
 
+    // A short hyphen can match the atlas tilde at large scales. A real
+    // wave has no horizontal stroke spanning both ends of its ink box.
+    var cp = single.codepoint;
+    if (cp == '~' and bw >= 6 and bh <= 2) {
+        for (y0..y1) |y| {
+            const row = fg[y * img_w + x0 .. y * img_w + x1];
+            for (row[1 .. bw - 1]) |ink| {
+                if (ink < 128) break;
+            } else {
+                cp = '-';
+                break;
+            }
+        }
+    }
     try out.append(gpa, .{
-        .cp = single.codepoint,
+        .cp = cp,
         .score = single.score,
         .second_cp = single.second_cp,
         .second_score = single.second_score,
@@ -1376,6 +1390,20 @@ fn disambiguatePhrase(glyphs: []MatchedGlyph, space_gap: f32, ref_top: f32, ref_
         const near_lower = isAsciiLower(left_cp) or isAsciiLower(right_cp);
         const near_upper = isAsciiUpper(left_cp) or isAsciiUpper(right_cp);
         const near_alpha = near_lower or near_upper;
+
+        // Wide dashes and underscores normalize to nearly identical strokes.
+        // Their position relative to the line baseline survives rasterization.
+        if (g.width >= 3 * g.height and g.width >= 4) {
+            if ((g.cp == 0x2014 or g.cp == 0x2013 or g.cp == '-') and
+                @as(f32, @floatFromInt(g.y0)) >= ref_bot)
+            {
+                g.cp = '_';
+            } else if (g.cp == '_' and @as(f32, @floatFromInt(g.y1)) <= ref_bot - 2.0 and
+                @as(f32, @floatFromInt(g.width)) >= ref_bot - ref_top)
+            {
+                g.cp = 0x2014;
+            }
+        }
 
         // 0a) '¡' (inverted bang) inside a word (e.g., real¡zada, Evidenc¡a, P¡de) or non-descending before lowercase (¡magen) -> 'i'
         //     Preserves real '¡Hola!' (word-start + uppercase/descending).
@@ -1785,6 +1813,7 @@ fn bandWorkerRun(ctx: *BandWorkerCtx) void {
             // Fixed pitch: glyph centre-to-centre advances are near-constant (mono cells). Proportional
             // text mixes narrow (i, l, t) and wide (m, w) advances. Touching glyphs only occur in the latter.
             var fixed_pitch = false;
+            var pitch: f32 = 0;
             {
                 tmp_u32.clearRetainingCapacity();
                 for (1..slice.len) |gi| {
@@ -1800,11 +1829,18 @@ fn bandWorkerRun(ctx: *BandWorkerCtx) void {
                     // spaces add a tail of longer advances, so count how many sit at the median pitch.
                     const p50 = tmp_u32.items[tmp_u32.items.len / 2];
                     var at_pitch: usize = 0;
+                    var aligned: usize = 0;
                     for (tmp_u32.items) |adv| {
                         const d = if (adv > p50) adv - p50 else p50 - adv;
                         if (d <= 3) at_pitch += 1;
+                        if (d * 5 <= p50) aligned += 1;
                     }
                     fixed_pitch = at_pitch * 10 >= tmp_u32.items.len * 7;
+                    // For large cells, ink centres can shift more than 1.5px
+                    // from the grid (e.g. an asymmetric 'r' beside an 'e').
+                    if (is_monospace_like and p50 >= 18 and aligned * 10 >= tmp_u32.items.len * 7) {
+                        pitch = @as(f32, @floatFromInt(p50)) * 0.5;
+                    }
                 }
             }
 
@@ -1920,7 +1956,12 @@ fn bandWorkerRun(ctx: *BandWorkerCtx) void {
                         space_gap + 1.0
                     else
                         space_gap;
-                    if (mg.gap_before >= eff_space_gap) {
+                    // Narrow or asymmetric letters can leave a large ink gap
+                    // even when their centres are only one mono cell apart.
+                    const advance = mg.gap_before + @as(f32, @floatFromInt(prev_mg.width + mg.width)) * 0.5;
+                    const adjacent_letters = isAsciiAlpha(prev_mg.cp) and isAsciiAlpha(mg.cp) and
+                        advance < pitch * 1.30 and mg.gap_before <= pitch * 0.55;
+                    if (mg.gap_before >= eff_space_gap and !adjacent_letters) {
                         phrase_buf.append(gpa, ' ') catch return;
                     }
                 }
