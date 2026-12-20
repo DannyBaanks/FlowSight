@@ -14,6 +14,14 @@ capturas / video ─▶ filtros (-vf) ─▶ índice SQLite+FTS5 (TTL) ─▶ b�
 
 ## Capacidades actuales (M0 → M5)
 
+### Inspección por píxeles para fotos y dibujos
+
+La [guía de píxeles](GUIA.md) muestra cómo reconstruir una imagen desde un paquete
+binario o ASCII, comparar mapas de texto bajo distintos presupuestos y consultar
+cualquier bit de un canal. El modo `pixels` admite PNG de 8 y 16 bits, JPEG y WebP
+estáticos. En MCP usa `flowsight_inspect_lossless(mode="pixels", query="summary", image_path=...)`.
+La respuesta distingue mapas aproximados de lecturas exactas e indica dónde ampliar.
+
 ### 1. Motor de filtros componibles estilo `ffmpeg` para capturas (`flowsight_screen.py`)
 Pipeline determinista `-vf "f1=...,f2,..."` (OpenCV + NumPy + SciPy + Pillow) con **10 filtros declarativos** (`--filters`), coordenadas globales `[x0, y0, x1, y1)` exclusivas y centros `click=(cx, cy)`:
 

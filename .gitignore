@@ -4,3 +4,6 @@ __pycache__/
 *.sqlite-wal
 *.sqlite-shm
 .venv/
+
+# Pixel probes contain exact source data, including fully transparent pixels.
+/reports/pixels-local/

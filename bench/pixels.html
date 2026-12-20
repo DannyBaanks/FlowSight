@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FlowSight · Laboratorio de píxeles</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#151526;color:#f3f2ff;font:16px/1.45 system-ui,sans-serif}
+main{max-width:1320px;padding:24px 4vw 36px;margin:auto}
+header,.line,.tabs,.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding-bottom:22px}strong{font-size:24px;letter-spacing:-1px}strong i{display:inline-block;width:20px;height:20px;margin-right:12px;background:conic-gradient(#fba1bc 25%,#ffce7e 0 50%,#8575e2 0 75%,#cbc4ff 0);border-radius:4px;transform:translateY(2px)}
+small,label,summary,header span,.note{color:#bcbcd4;font-size:14px}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 286px;gap:28px}
+h1{font-size:clamp(22px,3vw,36px);letter-spacing:-.04em;margin:0 0 18px;line-height:1.15}
+h2{font-size:17px;margin:0 0 12px}
+figure{margin:0;position:relative;background:repeating-conic-gradient(#302e4c 0 25%,#24243a 0 50%) 0/18px 18px;overflow:hidden;border-radius:10px;cursor:crosshair;outline-offset:4px}
+canvas{display:block;width:100%;image-rendering:pixelated}#compare{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
+#divide{position:absolute;top:0;bottom:0;left:50%;width:2px;background:white;box-shadow:0 0 3px #000}
+#cursor{width:17px;height:17px;position:absolute;border:2px solid white;box-shadow:0 0 0 2px #151526;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+.line{margin:12px 0 6px}input[type=range]{width:100%;margin:0;accent-color:#c3b8ff;cursor:ew-resize}
+button,select{color:inherit;background:#282841;border:1px solid #424260;padding:8px 11px;border-radius:7px;font:inherit;font-size:14px;cursor:pointer}
+button[aria-pressed=true]{color:#17132f;background:#c7bcff;border-color:transparent;font-weight:650}
+button:hover,select:hover{border-color:#c7bcff}
+:focus-visible{outline:3px solid #ffca77;outline-offset:2px}
+.tabs{justify-content:flex-start;margin-bottom:18px;gap:6px}
+aside{padding:20px 18px;background:#201f36;border-radius:12px;align-self:start}
+select{width:100%;margin:4px 0 10px}hr{border:0;border-top:1px solid #414058;margin:20px 0}
+#hex,.num,code,pre{font:15px/1.45 ui-monospace,"DejaVu Sans Mono",monospace}
+#hex{display:flex;align-items:center;gap:8px;font-size:18px;margin:8px 0 14px}
+#swatch{width:24px;height:24px;border:1px solid #9892b5;border-radius:5px}
+.num{color:#f6d592}.bits{display:grid;grid-template-columns:16px repeat(8,1fr) 35px;gap:3px;align-items:center;margin:4px 0}
+.bits b{font:14px/1.8 monospace;text-align:center;border-radius:3px;background:#151526;color:#9897b1}
+.bits b.on{color:#191630;background:#c7bcff}
+.bits span:last-child{text-align:right;font:14px monospace}
+#bitOptions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+[hidden]{display:none!important}
+details{margin:18px 0 0;padding:12px 0;border-top:1px solid #45405d}
+summary{cursor:pointer;color:#d8d4ff;font-weight:600}
+pre{overflow:auto;background:#0d0f1b;padding:16px;border-radius:8px;max-height:450px;font-size:13px}
+#stats{margin:5px 0;color:#f6d592;font-size:14px}
+@media(max-width:850px){main{padding:18px}.workspace{grid-template-columns:100%;gap:12px}aside{width:100%}figure{width:100%}.bits{max-width:300px}header{padding-bottom:12px}}
+.deep .bits{grid-template-columns:16px repeat(16,1fr) 42px;gap:1px}
+.deep .bits b{font-size:12px}.deep #hex{font-size:15px}.deep .bits span:last-child{font-size:12px}
+</style>
+<main>
+<header><strong><i></i>FlowSight</strong><span id="dimensions">Preparando los píxeles…</span></header>
+<div class="workspace">
+<section>
+<h1>Del texto al píxel</h1>
+<div class="tabs">
+<button data-mode="map" aria-pressed="true">Comparar</button><button data-mode="bits" aria-pressed="false">Plano de bits</button><button data-mode="exact" aria-pressed="false">Imagen exacta</button>
+</div>
+<figure tabindex="0" aria-label="Selecciona un píxel con un clic o con las flechas del teclado">
+<canvas id="photo"></canvas><canvas id="compare"></canvas><div id="divide"></div><div id="cursor"></div>
+</figure>
+<div id="slider"><div class="line"><label for="split">Desde el texto</label><label for="split">Original decodificado</label></div>
+<input type="range" min="0" max="100" value="50" id="split" aria-label="Proporción de reconstrucción visible"></div>
+<p class="note">Toca la imagen o usa las flechas para leer el píxel original.</p>
+<details><summary>Texto que recibe el agente</summary>
+<p class="note">La cabecera indica el origen, el tamaño de la región y la cuadrícula. Cada símbolo representa un color RGBA. En modo hex cada grupo de <span id="digits"></span> dígitos es un píxel.</p>
+<pre id="ascii"></pre></details>
+</section>
+<aside>
+<h2>Reconstrucción</h2>
+<label for="budget">Presupuesto de texto</label><select id="budget"></select>
+<div id="stats"></div><small id="err"></small>
+<div id="bitOptions" hidden><label>Canal<select id="channel"><option>R</option><option>G</option><option>B</option><option>A</option></select></label><label>Bit<select id="bit"></select></label></div>
+<hr>
+<div class="bar"><h2 style="margin:0">Píxel original</h2><span id="pos" class="num"></span></div>
+<div id="hex"><i id="swatch"></i><span id="value"></span></div>
+<div id="binary"></div>
+<small>El bit de mayor peso está a la izquierda.</small>
+<hr>
+<h2>Almacenamiento exacto</h2>
+<div id="sizes"></div>
+<p class="note">El paquete conserva los cuatro canales. El tamaño del archivo incluye su propia codificación.</p>
+</aside>
+</div>
+</main>
+<script>
+const data=/*DATA*/null;
+const el=id=>document.getElementById(id), fmt=n=>n.toLocaleString('es-MX');
+async function start(){
+ const {metrics:m,maps,rgba}=data,[w,h]=m.size,photo=el('photo'),layer=el('compare');
+ const source=Uint8Array.from(atob(rgba),c=>c.charCodeAt(0));
+ const bytes=new Uint8ClampedArray(await new Response(new Blob([source]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+ const deep=m.depth===16, samples=deep?new Uint16Array(w*h*4):bytes,raw=deep?new Uint8ClampedArray(samples.length):bytes;
+ if(deep){
+  for(let i=0;i<samples.length;i++){raw[i]=bytes[2*i];samples[i]=raw[i]*256+bytes[2*i+1]}
+  document.querySelector('aside').classList.add('deep');
+ }
+ el('digits').textContent=m.depth;
+ for(const canvas of [photo,layer]){canvas.width=w;canvas.height=h}
+ photo.getContext('2d').putImageData(new ImageData(raw,w,h),0,0);
+ el('dimensions').textContent=fmt(w)+' × '+fmt(h)+' píxeles · RGBA de '+m.depth+' bits';
+ const budget=el('budget');
+ m.maps.forEach((v,i)=>budget.add(new Option(fmt(v.budget)+' caracteres',i)));
+ budget.value='1';
+ for(let i=m.depth-1;i>=0;i--)el('bit').add(new Option(i,i));
+ for(const [name,n] of [['Archivo',m.file_bytes],['RGBA crudo',m.rgba_bytes],['Paquete',m.packet_bytes],['Base85',m.ascii_bytes]]){
+  const line=document.createElement('div');line.className='bar';
+  line.innerHTML='<small>'+name+'</small><code>'+fmt(n)+' B</code>';el('sizes').append(line);
+ }
+ let mode='map',x=Math.floor(w/2),y=Math.floor(h/2);
+ function pick(){
+  const p=samples.slice((y*w+x)*4,(y*w+x)*4+4);
+  el('pos').textContent=x+', '+y;
+  el('cursor').style.left=100*(x+.5)/w+'%';el('cursor').style.top=100*(y+.5)/h+'%';
+  el('swatch').style.background='rgb('+raw.slice((y*w+x)*4,(y*w+x)*4+3).join(',')+')';
+  el('value').textContent='#'+Array.from(p,b=>b.toString(16).padStart(m.depth/4,'0')).join('').toUpperCase();
+  el('binary').innerHTML=Array.from(p,(v,j)=>'<div class="bits"><span>'+('RGBA'[j])+'</span>'+
+   [...v.toString(2).padStart(m.depth,'0')].map(b=>'<b class="'+(b==='1'?'on':'')+'">'+b+'</b>').join('')+
+   '<span>'+v+'</span></div>').join('');
+ }
+ function split(){
+  const v=mode==='map'?+el('split').value:100;
+  layer.style.clipPath='inset(0 '+(100-v)+'% 0 0)';
+  photo.style.clipPath=mode==='exact'?'none':'inset(0 0 0 '+v+'%)';
+  el('divide').style.left=v+'%';
+ }
+ function draw(){
+  const entry=m.maps[budget.value],text=maps[budget.value],[gw,gh]=entry.grid;
+  el('ascii').textContent=text;
+  el('stats').textContent=fmt(entry.chars)+' caracteres · '+gw+' × '+gh;
+  el('err').textContent='Error medio RGBA de '+entry.mae_rgba.toFixed(2)+' sobre '+fmt(2**m.depth-1)+'.';
+  el('bitOptions').hidden=mode!=='bits';el('slider').hidden=el('divide').hidden=mode!=='map';
+  layer.hidden=mode==='exact';split();
+  if(mode==='exact')return;
+  const ctx=layer.getContext('2d'),out=ctx.createImageData(w,h);
+  if(mode==='bits'){
+   const c='RGBA'.indexOf(el('channel').value),bit=+el('bit').value;
+   for(let k=0;k<raw.length;k+=4){
+    out.data[k]=out.data[k+1]=out.data[k+2]=(samples[k+c]>>bit&1)*255;out.data[k+3]=255;
+   }
+  }else{
+   const [,legend,...rows]=text.split('\n');
+   const color=s=>s.match(deep?/.{4}/g:/../g).map(pair=>parseInt(pair.slice(0,2),16));
+   const table=legend==='hex'?null:Object.fromEntries(legend.split(' ').map(t=>[t[0],color(t.slice(2))]));
+   const grid=rows.map(r=>table?[...r].map(c=>table[c]):r.match(deep?/.{16}/g:/.{8}/g).map(color));
+   for(let j=0;j<h;j++){
+    const row=grid[Math.floor((j+.5)*gh/h)];
+    for(let i=0;i<w;i++)out.data.set(row[Math.floor((i+.5)*gw/w)],4*(j*w+i));
+   }
+  }
+  ctx.putImageData(out,0,0);
+ }
+ const fig=document.querySelector('figure');
+ fig.onclick=e=>{const r=fig.getBoundingClientRect();
+  x=Math.min(w-1,Math.floor((e.clientX-r.left)/r.width*w));
+  y=Math.min(h-1,Math.floor((e.clientY-r.top)/r.height*h));pick()};
+ fig.onkeydown=e=>{if(!e.key.startsWith('Arrow'))return;e.preventDefault();
+  x=Math.max(0,Math.min(w-1,x+(e.key==='ArrowRight')-(e.key==='ArrowLeft')));
+  y=Math.max(0,Math.min(h-1,y+(e.key==='ArrowDown')-(e.key==='ArrowUp')));pick()};
+ document.querySelectorAll('button').forEach(btn=>btn.onclick=()=>{
+  mode=btn.dataset.mode;
+  document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(btn===b)));draw();
+ });
+ el('split').oninput=split;
+ budget.onchange=()=>document.querySelector('[data-mode=map]').click();
+ el('channel').onchange=el('bit').onchange=draw;
+ draw();pick();
+}
+start().catch(e=>{el('dimensions').textContent='Abre el HTML generado con pixel_roundtrip.py en un navegador con DecompressionStream.';console.error(e)});
+</script>
+</html>
