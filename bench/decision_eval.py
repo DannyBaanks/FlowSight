@@ -143,13 +143,18 @@ async def run(plan, memory, out):
         plan=digest(raw),
         usable=receipt["usable"],
     )
-    async with client(memory) as a, client(memory) as b:
-        for part in ["control", "fresh"]:
+
+    async def evaluate(part):
+        # Both tasks run on the same loop. Registration in known happens
+        # synchronously before either server receives a photo.
+        async with client(memory) as a, client(memory) as b:
             report[part] = await panel(
                 groups[part], a, b, known, out / (part + ".jsonl")
             )
             for stage in ("before", "after"):
                 print(part, stage, report[part][stage]["total"], flush=True)
+
+    await asyncio.gather(evaluate("control"), evaluate("fresh"))
     if snapshot(memory)[0] != base:
         raise ValueError("memory changed during evaluation")
     report.update(decision(report), finished=utc())

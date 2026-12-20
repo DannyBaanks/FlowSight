@@ -8,7 +8,7 @@ import flowsight_coverage as coverage
 from flowsight_relations import iou
 from flowsight_selection import activation_overlap
 
-VERSION = "decision-1"
+VERSION = "decision-2"
 
 
 def measure(candidates, size, spatial, rows, memory, scores, positives, occupancy):
@@ -155,6 +155,11 @@ def choose(candidates, context, size, features, weights):
     separation = float(values[best] - values[order[1]]) if len(order) > 1 else 0.0
     original = candidates[context]["box"]
     challenger = candidates[ids[best]]["box"]
+
+    def touches_frame(box):
+        x, y, w, h = box
+        return sum((x == 0, y == 0, x + w == size[0], y + h == size[1])) >= 3
+
     if gain <= MIN_GAIN:
         reason = "insufficient_gain"
     elif separation <= MIN_SEPARATION:
@@ -163,6 +168,9 @@ def choose(candidates, context, size, features, weights):
         reason = "small_object"
     elif challenger == [0, 0, *size]:
         reason = "full_frame"
+    elif touches_frame(original) or touches_frame(challenger):
+        # The crop does not establish both object boundaries in one axis.
+        reason = "frame_boundary"
     else:
         reason = "selected"
     changed = reason == "selected"

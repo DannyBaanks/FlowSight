@@ -95,3 +95,10 @@ def test_evaluation_rejects_label_or_proposal_drift():
         check(a, dict(b, regions=[]))
     with pytest.raises(ValueError, match="transition"):
         check(a, dict(b, hits=[dict(hit, box=[4, 4, 5, 5])]))
+
+
+@pytest.mark.parametrize("slot", [1, 4])
+def test_three_edges_protect_against_clipping_or_expansion(slot):
+    boxes = {**BOXES, slot: {"box": [0, 0, 100, 80]}}
+    winner, trace = pick([0.1, 0.6, 0.2], boxes)
+    assert winner == 1 and trace["reason"] == "frame_boundary"
