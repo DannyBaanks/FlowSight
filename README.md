@@ -1,189 +1,321 @@
-# FlowSight — Percepción visual estructurada, componible y verificable para agentes solo-texto
+<div align="center">
+  <img src="docs/assets/hero.png" width="100%" alt="FlowSight. El visor compara un mapa de texto con la imagen original y muestra los bits del píxel seleccionado.">
+  <h1>FlowSight</h1>
+  <strong>Un agente de texto puede explorar una imagen, elegir dónde ampliar y comprobar cada píxel.</strong>
+  <p><sub>Capturas, fotografías, vídeo y programas FLOW · Procesamiento local · CLI y servidor MCP</sub></p>
+  <a href="https://github.com/DannyBaanks/FlowSight/actions/workflows/tests.yml"><img alt="Estado de las pruebas" src="https://img.shields.io/github/actions/workflow/status/DannyBaanks/FlowSight/tests.yml?branch=main&amp;style=flat-square&amp;label=tests"></a>
+  <a href="requirements.txt"><img alt="Python 3.10 o superior" src="https://img.shields.io/badge/Python-3.10%2B-8270d8?style=flat-square"></a>
+  <a href="docs/MCP_REGISTRATION.md"><img alt="MCP por stdio" src="https://img.shields.io/badge/MCP-stdio-157c72?style=flat-square"></a>
+  <a href="zig_ocr/"><img alt="OCR opcional en Zig 0.16" src="https://img.shields.io/badge/Zig_OCR-0.16-b56d15?style=flat-square"></a>
+  <a href="LICENSE"><img alt="CC0 1.0" src="https://img.shields.io/badge/CC0-1.0-50586b?style=flat-square"></a>
+  <p><a href="#inicio-rápido">Inicio rápido</a> &middot; <a href="#galería">Galería</a> &middot; <a href="#formatos">Formatos</a> &middot; <a href="#agentes-y-memoria">MCP y memoria</a> &middot; <a href="#arquitectura">Arquitectura</a> &middot; <a href="#verificación">Pruebas</a></p>
+</div>
 
-**«No dije que quisiera que fuera lo mismo. Quiero que funcione».**
+**¿Qué hay arriba y a la izquierda del rectángulo rojo de la portada?** FlowSight encuentra una región amarilla, devuelve sus coordenadas y calcula la distancia entre las dos cajas. Un agente puede pedir después el color exacto de un punto o ampliar solo esa región. Interpretar el círculo como un sol ya requiere contexto.
 
-**FlowSight** es un periférico local y modular que preserva las imágenes originales (CLI + servidor MCP stdio con **21 tools**) que permite a modelos **100 % solo-texto** inspeccionar capturas de pantalla, secuencias temporales, videos de interfaces gráficas, imágenes de alta resolución (`1920×1080`) y programas visuales de [FLOW](https://github.com/DannyBaanks/FLOW) sin volcar JSONs gigantes por píxel y sin depender de visión multimodal nativa.
+<table>
+<tr>
+<td width="33.3%" valign="top">
+<sub>01 &nbsp; EXPLORAR</sub>
+<h3>Del mapa al detalle</h3>
+Empieza con un mapa de texto de tamaño limitado. Pide contornos, relaciones, OCR o el historial de cambios de una zona.
+</td>
+<td width="33.3%" valign="top">
+<sub>02 &nbsp; RECONSTRUIR</sub>
+<h3>Del texto al píxel</h3>
+Recupera los canales RGBA de 8 o 16 bits desde un paquete binario o ASCII. Verifica la reconstrucción con SHA-256.
+</td>
+<td width="33.3%" valign="top">
+<sub>03 &nbsp; RECORDAR</sub>
+<h3>De un ejemplo a otro</h3>
+Enseña una región confirmada, registra falsos positivos y consulta ejemplos similares. Puedes revisar o retirar cada lección.
+</td>
+</tr>
+</table>
 
-> **Principio epistémico:** FlowSight **no** finge visión humana ni reemplaza medidas exactas con conjeturas. Toda salida separa explícitamente hechos medidos (`DEMONSTRATED`: geometría, coordenadas globales, colores, OCR observado, hashes) de hipótesis (`INFERRED`: p. ej. `STATE_CHANGED_CANDIDATE`, `VLM_INFERRED`) y límites (`NOT_DEMONSTRATED`). **Nunca ejecuta clics** y mantiene `FLOW` y `FlowGen` completamente intactos.
+## Inicio rápido
+
+Usa Python 3.12 en Linux para seguir todos los ejemplos. La primera demostración usa una [escena incluida](evidence/m2_blocks/scene_1080p.png). Una vez instaladas las dependencias, funciona sin claves, GPU ni descargas de modelos.
+
+```bash
+git clone https://github.com/DannyBaanks/FlowSight.git
+cd FlowSight
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt
+```
+
+Desde la raíz del clon, crea una carpeta nueva para las salidas. Conserva esta terminal abierta para los ejemplos siguientes.
+
+```bash
+img=evidence/m2_blocks/scene_1080p.png
+mkdir -p reports/pixels-local
+out=$(mktemp -d reports/pixels-local/demo.XXXXXX)
+python3 bench/pixel_roundtrip.py "$img" --html "$out/pixels.html"
+echo "$out/pixels.html"
+```
+
+Abre el HTML en un navegador reciente. Mueve el separador entre el mapa y el original. Selecciona el rectángulo rojo y usa las flechas para cambiar de píxel. Para consultar el punto de la portada desde la terminal, ejecuta
+
+```bash
+python3 flowsight_pixels.py point "$img" 1130 436
+```
 
 ```text
-capturas / video ─▶ filtros (-vf) ─▶ índice SQLite+FTS5 (TTL) ─▶ búsqueda (top-K + bbox) ─▶ crop exacto ─▶ respuesta
+EXACT (1130,436) RGBA8 #c3262eff MSB..LSB 11000011 00100110 00101110 11111111
 ```
 
----
-
-## Capacidades actuales (M0 → M5)
-
-### Inspección por píxeles para fotos y dibujos
-
-La [guía de píxeles](GUIA.md) muestra cómo reconstruir una imagen desde un paquete
-binario o ASCII, comparar mapas de texto bajo distintos presupuestos y consultar
-cualquier bit de un canal. El modo `pixels` admite PNG de 8 y 16 bits, JPEG y WebP
-estáticos. En MCP usa `flowsight_inspect_lossless(mode="pixels", query="summary", image_path=...)`.
-La respuesta distingue mapas aproximados de lecturas exactas e indica dónde ampliar.
-
-### 1. Motor de filtros componibles estilo `ffmpeg` para capturas (`flowsight_screen.py`)
-Pipeline determinista `-vf "f1=...,f2,..."` (OpenCV + NumPy + SciPy + Pillow) con **10 filtros declarativos** (`--filters`), coordenadas globales `[x0, y0, x1, y1)` exclusivas y centros `click=(cx, cy)`:
-
-- **`crop=x:y:w:h`** — zoom a una subregión preservando coordenadas globales exactas.
-- **`theme`** — polaridad (`dark`/`light`/`mixed`), luminancia mediana, superficies dominantes y colores acento.
-- **`layout`** — divisores estructurales `H`/`V` y paneles `P0..Pn` con `area_pct`, fondo y pista posicional.
-- **`controls`** — detección geométrica de controles candidatos `W0..Wn` (botones acento, inputs, badges, tarjetas/modales) con `click=(cx, cy)`.
-- **`text_bands`** — detección geométrica de bandas de texto `T0..Tn` (sin OCR).
-- **`ocr`** ([`flowsight_ocr.py`](flowsight_ocr.py)) — **OCR local real en CPU sin red** (`backend=auto|zig|rapidocr|tesseract`), con confianza y escala documentada (`OCR_OBSERVED` / `OCR_UNCERTAIN` / `OCR_ABSENT` fail-closed) + **asociación geométrica texto ↔ controles** (`TEXT_INSIDE`, `LABEL_ASSOCIATED`, `AMBIGUOUS_ASSOCIATION`, `NO_TEXT_EVIDENCE`) y métricas exactas `CER`/`WER`:
-  - **`zig`** ([`zig_ocr/`](zig_ocr/)) — **Zig 0.16 SIMD Shape OCR** nativo para texto de interfaz de escritorio: atlas binario `FSOA v3` (`zig_ocr/build_atlas.py`), filtro grueso `4×8` → fino `12×16` SoA `i8` SIMD con workers paralelos por bandas, umbralización adaptativa por tile, separación por valles para glifos en contacto, compuerta de nitidez de bordes contra texturas suaves (cero alucinaciones en degradados/fotos) y worker persistente binario `--serve` (`FSQ1`).
-  - **`rapidocr` / `tesseract`** — backends alternativos (`rapidocr-onnxruntime` PP-OCRv4 ONNX o `tesseract` del sistema).
-- **Preset `--one-shot` y estructura de chrome superior** (`flowsight_screen.py`) — inspección de pantalla completa en **una sola llamada** (`theme,layout,controls,ocr(zig si está compilado),ui_map`, `max_chars>=16000`, `ocr_limit>=150`), con detección `TOP CHROME STRUCTURE` (distingue barra de título de ventana vs barra de pestañas) y marcado explícito de `GRAPHIC REGIONS (NO READABLE TEXT)` (`NOT_DEMONSTRATED`) para evitar conjeturas en zonas puramente gráficas.
-- **Capa `VISION_COMPLEMENT`** (`flowsight_screen.py`) — convierte a FlowSight en un **router hacia visión nativa/VLM**: detecta sus propios puntos débiles y emite un bloque `VISION_COMPLEMENT (INFERRED)` con, por cada punto, un `crop=x:y:w:h` exacto (coordenadas globales, con padding y clamp al frame) + una pregunta sugerida para escalar a `vlm_probe` o a visión nativa. Señales de punto débil (entradas `DEMONSTRATED` → recomendación `INFERRED`):
-  - `graphic_region` — región gráfica/pixel-art (contenido semántico `NOT_DEMONSTRATED`); ahora detecta **un solo control `image-region`** (banner/icono solitario) sin exigir ≥3 controles `NO_TEXT`, y con **bbox tight** del arte real (componentes conexas de la máscara de saturación) en vez del blob morfológico fusionado.
-  - `ocr_in_graphic` — lectura OCR **baja-confianza** dentro de una región gráfica (texto sobre arte, lectura sospechosa); un texto de alta confianza sobre una imagen se trata como etiqueta real, no como sospechoso.
-  - `low_conf_ocr` — lectura OCR por debajo del umbral de confianza observado (glifos pequeños, iconos, acentos) que la visión nativa leería con más fiabilidad.
-  Bloque aditivo (no rompe el formato existente), deduplicado por `bbox` y limitado a 8 entradas. Tests: [`tests/test_vision_complement.py`](tests/test_vision_complement.py).
-  También disponible fuera del reporte de texto: selector `vision_complement` (alias `vc`) en `flowsight_screen_query`, y clave `vision_complement` en la salida `--json`. Tests: [`tests/test_mcp_one_shot.py`](tests/test_mcp_one_shot.py).
-- **Atlas con fuentes fijas** — `zig_ocr/atlas.fsoa` viene en el repo y se construye con las 16 fuentes de [`zig_ocr/fonts/`](zig_ocr/fonts/) (con sus licencias), no con las que tenga instaladas cada máquina. `zig_ocr/atlas.manifest.json` guarda el `sha256` del atlas y de cada fuente y las versiones de Pillow, FreeType y numpy; `python3 zig_ocr/build_atlas.py --check` lo verifica y comprueba que una reconstrucción sale idéntica (con `--system-fonts` se usa el comportamiento anterior). Tests: [`tests/test_atlas_pinned.py`](tests/test_atlas_pinned.py).
-- **Registro del OCR usado (`provenance`)** — cada resultado de `ocr` trae `provenance` con el backend pedido y el que corrió (útil con `backend=auto`), la versión del motor, el preprocesado y, para Zig, el `sha256` del binario y del `atlas.fsoa` y su número de plantillas (para RapidOCR, la versión de `onnxruntime` y el modelo de reconocimiento). El reporte lo muestra en una línea `provenance:` bajo `OCR:`. El hash del atlas también entra en la clave de la caché de OCR, así que reconstruir el atlas invalida resultados viejos. La huella `content_sha256` deja fuera `provenance`, para que dos máquinas que leen lo mismo coincidan. Tests: [`tests/test_ocr_provenance.py`](tests/test_ocr_provenance.py).
-- **Salida canónica determinista (`--canonical`)** — quita tiempos (`ms`, `elapsed_ms`, `zig_ocr_ms`) y la marca de caché, y añade una línea `FINGERPRINT: content_sha256=… deterministic=yes|no`: la misma imagen con la misma cadena `-vf` y los mismos motores da un reporte (o JSON) idéntico byte por byte, sin importar el tiempo de ejecución, el número de CPU, el estado de la caché o `PYTHONHASHSEED`. `--json` siempre incluye `content_sha256` y `deterministic`; en MCP se activa con `canonical=true` en `flowsight_screen_run` y `flowsight_screen_query`. `deterministic=no` avisa cuando la cadena incluye un filtro no determinista (`vlm_probe`). Tests: [`tests/test_determinism.py`](tests/test_determinism.py).
-- **`ui_map`** — mapa wireframe ASCII compacto de divisores, controles y texto.
-- **`ui_diff=before.png`** ([`flowsight_diff.py`](flowsight_diff.py)) — **diff basado en identidad temporal** con asignación global óptima (`scipy.optimize.linear_sum_assignment`), tracks persistentes `track=K0..Kn` separados de los índices locales `W_i`, preservación de ambos frames y 9 clasificaciones (`NEW_CONTROL`, `REMOVED_CONTROL`, `MOVED_CONTROL`, `RESIZED_CONTROL`, `TEXT_CHANGED`, `COLOR_CHANGED`, `STATE_CHANGED_CANDIDATE` [`INFERRED`], `UNCHANGED_CONTROL`, `AMBIGUOUS_MATCH`).
-- **`vlm_probe`** ([`flowsight_vlm.py`](flowsight_vlm.py)) — escalación opcional a un VLM **apagada por defecto (fail-closed)**, estrictamente limitada a recortes (`crop=x:y:w:h` obligatorio, `<= 1024 px/lado`, `<= 512×512 px`), loopback por defecto (`allow_remote=False`), adaptador OpenAI-compatible en CLI (`--enable-vlm`) y MCP (`FLOWSIGHT_VLM_ENABLED=1`), salida siempre marcada `VLM_INFERRED`.
-- **`blocks`** — acopla el particionado en mitades/cuartos y costuras del motor M2.
-
-### 2. Búsqueda visual progresiva con geometría verificable (`flowsight_index.py`, M5-A)
-Evita volcar múltiples capturas completas al contexto del LLM:
-- **Indexado explícito y efímero:** SQLite + **FTS5** (`unicode61` preservando tokens técnicos `-_./:` como `3128/tcp` o `br-575398bb8361`), guardado fuera de git en `~/.local/share/flowsight/progressive_index.sqlite` (`0700`/`0600`), **0 bytes de píxeles almacenados**, deduplicación por `SHA-256` y ciclo de vida explícito (`--ttl-hours`, `expire`, `purge`). Nunca escanea carpetas en segundo plano.
-- **Ranking + recorte listo para profundizar:** `search` filtra por texto, `theme`, `color` y fechas, devuelve top-K con fragmentos OCR, `bbox` global exacto y `deepen_vf="crop=x:y:w:h,controls,ocr"`.
-- **Ahorro medido** ([`reports/GATES_M5.md`](reports/GATES_M5.md)): en el benchmark de 7 capturas `1280×720` (`query="UFW 3128"`), pasó de `21,931 chars` (7 reportes completos) a `2,037 chars` (`search + crop` ganador) — **`90.71 %` menos contexto** y re-indexado cacheado en `1.90 ms`.
-
-Orden estable: los resultados de búsqueda se ordenan por puntaje, luego por términos encontrados, luego del más nuevo al más viejo y, en empate total, por ruta y `frame_id`, así que la misma búsqueda sobre el mismo índice siempre devuelve el mismo orden. Tests: [`tests/test_index_order.py`](tests/test_index_order.py).
-
-### 3. Percepción temporal sobre videos y secuencias (`flowsight_timeline.py`, M5-B)
-Extiende la analogía con FFmpeg a secuencias ordenadas de capturas y videos `.mp4/.mkv/.webm/.avi` (`cv2.VideoCapture`):
-- **Salto de fotogramas estáticos por bloques (`8×6` tiles):** ignora frames repetidos/ruido de compresión pero detecta cambios localizados (~1 % de pantalla, como un solo botón cambiando de color o un banner de error).
-- **Eventos con timestamp y `bbox` global:** encadena `track=K0..Kn` entre keyframes y emite `CONTROL_APPEARED`, `CONTROL_DISAPPEARED`, `CONTROL_COLOR_CHANGED` (+ `INFERRED=['STATE_CHANGED_CANDIDATE']`), `CONTROL_MOVED`, `CONTROL_RESIZED`, `CONTROL_TEXT_CHANGED`, `TEXT_APPEARED` y `TEXT_DISAPPEARED`, filtrables con `--query`.
-
-### 4. Partición por bloques `1920×1080` y unión estructural (`flowsight_blocks.py`, M2)
-Para fotografías e imágenes grandes (>64 colores, hasta `8192 px`):
-- Partición en mitades (`halves_h`, `halves_v`) o cuartos (`quarters`: `TL/TR/BL/BR`) + **subdivisión recursiva (quadtree)** con paleta compartida cuantizada (`median-cut` + Lloyd k-means determinista) y métricas reales de error (`MAE_RGB`, `RMSE_RGB`, `PSNR_dB`).
-- Mapa de color + mapa de bordes Sobel por bloque y `stitch_blocks` que mide continuidad real píxel a píxel en costuras, fusiona regiones `CROSS-SEAM` (`G0..Gn`) y alinea notas del agente.
-
-### 5. Modo lossless SQLite para programas FLOW y pixel art (`flowsight.py` + `flowsight_flow.py`, M0/M1)
-- **`--mode flow` (`flowsight-flow-v1`):** índice nativo de 3 canales sin pérdida ni cuantización para programas de `FLOW` (soporta >64 colores RGB como `vortex.png` y `hello_flow.png`): `R/G` campo vectorial continuo exacto (magnitud, coherencia, divergencia, curl) y `B` instrucciones/datos discretos en RLE exacto + `spawns` (`B=255`). Reconstrucción byte a byte con verificación SHA-256 e invariancia demostrada de trazas en la VM real de `FLOW`.
-- **`--mode visual` (`flowsight-rle-v1`):** raster discreto lossless (≤64 colores RGBA exactos) con `summary` L0, marcadores `[hidden-in-minimap]` para colores minoritarios, `region --grid` 1:1, `edges --region`, `diff` con transiciones de color y `export-flowpaint`.
-
-### 6. Corpus privado de fallos por PC (`flowsight_corpus.py`) e integración con ISyCode TUI
-- Registra fallos de percepción confirmados por el usuario (p. ej. tras confirmación vía `ask_user`) en `~/.local/share/flowsight/private_failures/` (`0700`/`0600`, `machine_id` UUID4 aleatorio único por PC, fuera de git y sin copiar capturas salvo `--save-local-copy`).
-- Integrado con el fallback para modelos sin visión de [ISyCode](https://github.com/DannyBaanks/ISyCode) ([PR #123](https://github.com/DannyBaanks/ISyCode/pull/123)): al pegar una imagen en un modelo sin visión nativa, el agente inspecciona con FlowSight, explica `DEMONSTRATED` vs `INFERRED`, confirma con `ask_user` y registra errores reales en el corpus privado local.
-
----
-
-## Servidor MCP (`flowsight_mcp.py` — 21 tools stdio)
-
-Expone **21 tools** (solo lectura sobre imágenes/videos; compatible con `mcp 2.x` y configuración local `~/.config/isycode/mcp.json` o `isymcp-hub` — ver guía detallada en [`docs/MCP_REGISTRATION.md`](docs/MCP_REGISTRATION.md)):
-
-| Grupo | Tools |
-|---|---|
-| **Filtros de pantalla (M3/M4)** | `flowsight_screen_filters`, `flowsight_screen_run` (con `one_shot=true` = preset `--one-shot`), `flowsight_screen_query` (incl. selector `vision_complement`); ambos aceptan `canonical=true` |
-| **Índice progresivo (M5-A)** | `flowsight_index_add`, `flowsight_index_search`, `flowsight_index_purge` |
-| **[Memoria visual por correcciones](bench/GUIA.md#memoria-visual-por-correcciones)** | `visual_teach`, `visual_recall`, `visual_reject`, `visual_verify`, `visual_forget`, `visual_history`. Lectura de fotos y escritura explícita de ejemplos en una base privada local. |
-| **[RAG geométrico](bench/GUIA.md#buscar-escenas-por-estructura)** | `flowsight_recall` recupera ejemplos RGB-D por texto, imagen, ID o dos cajas. |
-| **Timeline / Video (M5-B)** | `flowsight_timeline_scan` |
-| **Bloques 1920×1080 (M2)** | `flowsight_map_blocks`, `flowsight_get_block`, `flowsight_subdivide_block`, `flowsight_stitch_blocks` |
-| **Lossless FLOW / Visual (M1)** | `flowsight_inspect_lossless` |
-| **Corpus privado de fallos** | `flowsight_log_failure`, `flowsight_list_failures` |
-
----
-
-## Instalación rápida y uso CLI
-
-Requisitos: Python ≥3.10, `Pillow`, `numpy`, `opencv-python-headless`, `scipy`, `mcp` (para el servidor MCP), todos en `requirements.txt` (`requirements-dev.txt` añade `pytest`); opcionalmente **Zig 0.16** para compilar el backend nativo `zig_ocr` (recomendado para `--one-shot`), o `rapidocr-onnxruntime` / `tesseract` para OCR alternativo.
+Cada grupo de ocho bits corresponde a rojo, verde, azul y alfa, en ese orden. Para comprobar la imagen completa, compara el valor `sha256_wh_rgba` de los dos primeros comandos. El tercero describe las relaciones entre las regiones.
 
 ```bash
-python3 -m pip install -r requirements.txt        # o requirements-dev.txt para correr las pruebas
-
-# --- (Opcional, recomendado) Compilar backend nativo Zig 0.16 Shape OCR ---
-(cd zig_ocr && zig build -Doptimize=ReleaseFast)   # el atlas.fsoa ya viene en el repo
-
-# --- Capturas de pantalla estilo ffmpeg (M3/M4) y preset --one-shot ---
-python3 flowsight_screen.py --filters
-python3 flowsight_screen.py -i screen.png --one-shot
-python3 flowsight_screen.py -i screen.png --one-shot --canonical   # reporte reproducible + content_sha256
-python3 flowsight_screen.py -i screen.png -vf "theme,layout,controls,text_bands,ocr,ui_map=48:20" --ocr-backend zig
-python3 flowsight_screen.py -i after.png  -vf "layout,controls,ocr,ui_diff=before.png"
-
-# Escalación VLM opt-in SOLO sobre recorte explícito (apagada por defecto)
-python3 flowsight_screen.py -i screen.png \
-  -vf "crop=250:510:270:68,vlm_probe=question=Describe el icono y estado visual" \
-  --enable-vlm --vlm-url http://127.0.0.1:11434/v1/chat/completions --vlm-model qwen2.5vl
-
-# --- Búsqueda visual progresiva (M5-A) ---
-python3 flowsight_index.py add ./capturas/ --ttl-hours 24
-python3 flowsight_index.py search "UFW 3128" --theme dark --limit 3
-python3 flowsight_index.py purge --mode expired
-
-# --- Timeline sobre video o secuencia de capturas (M5-B) ---
-python3 flowsight_timeline.py grabacion.mp4 --fps 2 --query "exit=56"
-python3 flowsight_timeline.py frame1.png frame2.png frame3.png
-
-# --- Bloques 1920x1080 + stitch (M2) ---
-python3 flowsight_blocks.py map foto_1080p.png --split quarters --colors 12
-python3 flowsight_blocks.py block <session_id> TL
-python3 flowsight_blocks.py stitch <session_id>
-
-# --- Programas FLOW y pixel art lossless (M1) ---
-python3 flowsight.py index /ruta/a/FLOW/examples/vortex.png vortex.sqlite --mode flow
-python3 flowsight.py summary vortex.sqlite
-python3 flowsight.py field vortex.sqlite --region 16 16 32 32 --cols 8 --rows 8
-python3 flowsight.py verify vortex.sqlite /ruta/a/FLOW/examples/vortex.png
-
-# --- Corpus privado de fallos local por PC ---
-python3 flowsight_corpus.py list
-python3 flowsight_corpus.py stats
-
-# --- Servidor MCP stdio ---
-python3 flowsight_mcp.py
+python3 flowsight_pixels.py pack "$img" "$out/scene.fsp"
+python3 flowsight_pixels.py rebuild "$out/scene.fsp" "$out/scene.png"
+python3 flowsight_relations.py "$img" --budget 512
 ```
 
-### Ejecutar pruebas y evaluación de OCR
+En esta escena, la línea `R2 vs R1 centers: left,above box-gap=324.0px` sitúa el centro amarillo a la izquierda y por encima del rojo. Los 324 píxeles miden la separación entre cajas.
 
-En GitHub, [`.github/workflows/tests.yml`](.github/workflows/tests.yml) corre la suite Python (3.10 y 3.12) y, en otro job, compila el OCR de Zig 0.16, usa el atlas del repo (y comprueba, de forma informativa, que se reconstruye igual) y corre `zig build test` + los gates Python del backend, en cada push a `main` y en cada PR. Un tercer job, **Determinismo**, compila el OCR de Zig y corre las pruebas de reproducibilidad: el OCR real (Zig y RapidOCR) leído varias veces en procesos nuevos con distinto `PYTHONHASHSEED`, en un solo núcleo con `taskset` y, para Zig, por el worker `--serve` y por `--pgm`, debe dar la misma salida canónica byte a byte; además verifica el atlas fijo, el orden de la búsqueda, el registro del OCR y la huella `content_sha256`.
-
-```bash
-# Tests unitarios del motor nativo Zig OCR
-(cd zig_ocr && zig build test)
-
-# Suite Python (pytest o unittest; con FLOW en PYTHONPATH se ejecutan también los gates nativos de VM)
-pytest -q tests
-PYTHONPATH="/ruta/a/FLOW:." python3 -m unittest discover -s tests -v
-
-# Solo las pruebas de determinismo (las del OCR real se saltan si falta el motor)
-pytest -q -rs tests/test_determinism.py tests/test_ocr_determinism.py tests/test_ocr_provenance.py tests/test_index_order.py tests/test_atlas_pinned.py
-
-# Evaluación sintética de CER y rechazo de texturas del backend Zig OCR
-python3 bench/zig_ocr_eval.py -v
-```
-
----
-
-## Garantías de seguridad, privacidad y coordenadas
-
-- **Coordenadas:** origen `(0, 0)` en esquina superior izquierda; `x` hacia la derecha, `y` hacia abajo; cajas `[x0, y0, x1, y1)` con extremo final **exclusivo**.
-- **Sin acciones destructivas ni clics automáticos:** FlowSight informa coordenadas y evidencia; nunca hace clic ni modifica imágenes originales.
-- **Privacidad local por defecto:** tanto el índice progresivo (`~/.local/share/flowsight/progressive_index.sqlite`) como el corpus privado de fallos (`~/.local/share/flowsight/private_failures/`) viven fuera de git con permisos `0700`/`0600` y jamás copian capturas privadas sin consentimiento explícito.
-- **Límites explícitos (`NOT_DEMONSTRATED`):** no reemplaza visión multimodal nativa universal sobre escenas naturales del mundo físico, no verifica interactividad real solo por apariencia visual, no ejecuta la VM dinámica de `FLOW` y mantiene `vlm_probe` apagado por defecto.
-
----
-
-## Evidencia y reportes por milestone
-
-| Milestone | Reporte de gates | Evidencia hasheada |
+| Quiero… | Entrada o variante | Resultado |
 |---|---|---|
-| **M0** (PoC raster lossless) | [`evidence/m0/GATES.md`](evidence/m0/GATES.md) | [`evidence/m0/`](evidence/m0/) |
-| **M1** (`--mode flow` 3 canales + fóvea visual + ciego) | [`reports/GATES_M1.md`](reports/GATES_M1.md) | [`evidence/m1_p1/`](evidence/m1_p1/), [`evidence/m1_blind/`](evidence/m1_blind/) |
-| **M2** (bloques 1920×1080 + stitch + MCP + NIM) | [`reports/GATES_M2.md`](reports/GATES_M2.md) | [`evidence/m2_blocks/`](evidence/m2_blocks/) |
-| **M3** (filtros `-vf` estilo `ffmpeg` para pantallas) | [`reports/GATES_M3.md`](reports/GATES_M3.md) | [`evidence/m3_screen/`](evidence/m3_screen/) |
-| **M4** (OCR local real + `ui_diff` temporal + `vlm_probe` + ciego Q1..Q6) | [`reports/GATES_M4.md`](reports/GATES_M4.md) | [`evidence/m4/`](evidence/m4/) |
-| **M5** (índice progresivo SQLite+FTS5 + timeline video/secuencias) | [`reports/GATES_M5.md`](reports/GATES_M5.md) | [`evidence/m5/`](evidence/m5/) |
+| Trabajar con mi foto | Cambia `img` por la ruta de un PNG, JPEG o WebP estático | [Mapa y consultas exactas](GUIA.md) |
+| Limitar el contexto | `flowsight_pixels.py map "$img" --budget 512` | Cuadrícula con fidelidad declarada. El límite se mide en caracteres |
+| Transportar los píxeles como texto | Añade `--text` a `pack` y elige un archivo nuevo | Una línea Base85 que acepta `rebuild` |
+| Inspeccionar una interfaz | `flowsight_screen.py -i captura.png --one-shot --canonical` | Paneles, controles candidatos, mapa, OCR disponible y huella |
+| Conectar un agente | `python3 flowsight_mcp.py` | Servidor por entrada y salida estándar |
 
-## Licencia
+## Galería
 
-CC0 / dominio público, alineado con [FLOW](https://github.com/DannyBaanks/FLOW) y [FlowGen](https://github.com/DannyBaanks/FlowGen).
+<table>
+<tr>
+<td align="center" width="50%" valign="top">
+<a href="docs/assets/screen-pixels.png"><img width="100%" src="docs/assets/screen-pixels.png" alt="Comparación deslizante entre el mapa reconstruido y el original, con lectura RGBA"></a>
+<strong>Laboratorio de píxeles</strong><br>
+<sub>Inspecciona un canal o un plano de bits y mide el error de la reconstrucción.</sub>
+</td>
+<td align="center" width="50%" valign="top">
+<a href="docs/assets/screen-focus.png"><img width="100%" src="docs/assets/screen-focus.png" alt="La misma captura en versión original, cuadrícula uniforme y enfoque aprendido"></a>
+<strong>Enfoque adaptativo</strong><br>
+<sub>Compara dos mapas bajo el mismo presupuesto y localiza las celdas ampliadas.</sub>
+</td>
+</tr>
+<tr>
+<td align="center" width="50%" valign="top">
+<a href="docs/assets/screen-relations.png"><img width="100%" src="docs/assets/screen-relations.png" alt="Contornos numerados del círculo, el rectángulo y la barra horizontal"></a>
+<strong>Contornos y relaciones</strong><br>
+<sub>Examina la posición relativa, la separación, el color y la simetría de cada región.</sub>
+</td>
+<td align="center" width="50%" valign="top">
+<a href="docs/assets/screen-space.png"><img width="100%" src="docs/assets/screen-space.png" alt="Dos paneles vistos de lado en la nube de puntos y de frente en la imagen RGBA"></a>
+<strong>Una imagen, dos escenas</strong><br>
+<sub>Gira la nube de puntos y comprueba cómo dos profundidades distintas producen los mismos píxeles.</sub>
+</td>
+</tr>
+</table>
+
+<sub>Capturas directas de los visores HTML locales, enmarcadas para esta galería. La portada añade una lectura real de la CLI. Haz clic en cada vista para ampliarla.</sub>
+
+<details>
+<summary><strong>Generar los otros tres visores</strong></summary>
+
+```bash
+python3 bench/focus_view.py evidence/m4/corpus/case_pr_dark.png --html "$out/focus.html"
+python3 bench/relations_view.py "$img" --html "$out/relations.html"
+python3 bench/space_pairs.py "$out/lab"
+```
+
+Abre `focus.html`, `relations.html` y `lab/espacio.html` dentro de la carpeta de salida. En el último, alterna entre **Escena A** y **Escena B** y cambia el ángulo de giro.
+
+</details>
+
+## Formatos
+
+Elige la representación según la pregunta. **Exacto** significa que se conservan los valores RGBA decodificados y las dimensiones. La compresión del archivo original, sus metadatos y el perfil de color quedan fuera de esa garantía.
+
+| Formato | Qué conserva o describe | Uso |
+|---|---|---|
+| [FSP1 y FSP85](flowsight_pixels.py) | Píxeles exactos, dimensiones y hash en binario o Base85 | Archivar y reconstruir |
+| [FSM1](GUIA.md#cómo-leer-el-resultado) | Cuadrícula textual, paleta y estado `EXACT` o `APPROX` | Leer una vista general o una región y volver a dibujarla |
+| [FSA1 y FSL1](flowsight_focus.py) | Mapa de detalle variable y puntos de contraste local | Decidir dónde ampliar y exportar el mosaico a ISyVG |
+| [FSR1](flowsight_relations.py) | Cajas candidatas, estabilidad de contornos y relaciones entre pares | Comparar posiciones, tamaños y distancias |
+| [FSD1](flowsight_space.py) | Planos binarios reversibles y, opcionalmente, profundidad y cámara | Reconstruir RGBA, consultar XYZ o exportar PLY |
+| [SQLite visual](flowsight.py) y [FLOW](flowsight_flow.py) | Paleta de hasta 64 colores en modo visual o canales de campo e instrucciones de FLOW | Consultar regiones, comparar y verificar pixel art o programas visuales |
+
+**Los bits y la profundidad son cosas distintas.** En el volumen de bits, la tercera coordenada identifica una capa binaria. Para obtener medidas físicas, FlowSight necesita profundidad axial alineada en milímetros y parámetros de cámara. La [demostración RGB-D](bench/GUIA.md#reconstruir-la-imagen-desde-capas-binarias-y-explorar-la-profundidad) permite probar ambas representaciones.
+
+## Agentes y memoria
+
+El [servidor MCP](flowsight_mcp.py) expone **21 herramientas**. Un cliente como [ISyCode](https://github.com/DannyBaanks/ISyCode) puede pedir primero una descripción breve, inspeccionar una región y guardar una corrección confirmada.
+
+<details open>
+<summary><strong>Conectar el servidor y hacer la primera consulta</strong></summary>
+
+En clientes que usan `mcpServers`, adapta las dos rutas absolutas al clon. El cliente inicia el proceso por `stdio`. Para ISyCode y el hub, consulta la [configuración y el catálogo completo](docs/MCP_REGISTRATION.md).
+
+```json
+{
+  "mcpServers": {
+    "flowsight": {
+      "command": "/ruta/FlowSight/.venv/bin/python",
+      "args": ["/ruta/FlowSight/flowsight_mcp.py"]
+    }
+  }
+}
+```
+
+Pide al agente que llame a `flowsight_inspect_lossless` con estos argumentos. Sustituye la ruta por la del archivo que puede leer el servidor.
+
+```json
+{
+  "image_path": "/ruta/FlowSight/evidence/m2_blocks/scene_1080p.png",
+  "mode": "pixels",
+  "query": "point",
+  "x": 1130,
+  "y": 436
+}
+```
+
+El color esperado es `#c3262eff`. Prueba después `summary`, `focus`, `landmarks`, `relations`, `plane`, `spatial` o `xyz`. Para una captura de escritorio empieza por `flowsight_screen_run` con `one_shot=true`.
+
+</details>
+
+<details>
+<summary><strong>Encontrar un objeto antes de conocer su nombre y aprender de una corrección</strong></summary>
+
+Descarga una vez el extractor MobileNetV2 con `python3 flowsight_memory.py fetch`. El programa comprueba su SHA-256. La memoria de ejemplos empieza vacía.
+
+> Hay un ave entre los árboles. ¿FlowSight la habría encontrado sin la pista?
+
+1. Antes de decirle la etiqueta o pasarle un recorte, llama a `visual_recall` con la foto completa y `propose_only=true`. Conserva las zonas propuestas.
+2. Consulta ejemplos con `visual_recall` o contrasta una etiqueta con `visual_verify`. Una similitud alta es una hipótesis.
+3. Con la ubicación ya confirmada, usa `visual_teach` con etiqueta, procedencia y caja `[x, y, ancho, alto]`. Para un falso positivo usa `visual_reject` con la etiqueta equivocada.
+4. Revisa la procedencia con `visual_history`. Para retirar un ejemplo por ID usa `visual_forget`.
+
+Las escrituras requieren `confirmed=true`. El cliente debe obtener esa confirmación. A partir de ocho fotos distintas con cajas positivas, `locator=auto` puede ordenar regiones con el ajuste aprendido. Los ejemplos y contraejemplos viven en SQLite local. Los pesos del extractor permanecen fijos.
+
+[Guía de correcciones](bench/GUIA.md#memoria-visual-por-correcciones) · [Atención aprendida](bench/GUIA.md#atención-aprendida) · [Prueba con 100 fotos](bench/GUIA.md#repetir-la-prueba-de-100-fotos)
+
+</details>
+
+<details>
+<summary><strong>Recuperar escenas por significado, apariencia o relaciones geométricas</strong></summary>
+
+El índice RGB-D sintético combina SQLite, FTS5 y tres vectores por escena.
+
+| Vector | Qué compara |
+|---|---|
+| Semántico | Descripciones en varios idiomas mediante E5 |
+| Visual | Distribución espacial del color y histogramas por mitad |
+| Relacional | Dirección, distancia, solapamiento, proporciones y profundidad relativa disponible entre dos cajas |
+
+El vector relacional permite buscar estructuras parecidas aunque cambien los colores, la posición absoluta o la escala uniforme. El detector que estima las cajas desde una foto puede equivocarse. El índice de demostración contiene escenas sintéticas de dos figuras.
+
+Instala `requirements-rag.txt`, ejecuta `python3 flowsight_rag.py fetch` y [genera el índice local](bench/GUIA.md#preparar-otra-copia-del-índice) con FLOW, FlowGen e ISyVG. Una vez creado, consulta por texto o geometría desde la CLI o con `flowsight_recall`.
+
+```bash
+python3 flowsight_rag.py search 'un disco carmesí a la izquierda de un rombo verde' --limit 1
+python3 flowsight_rag.py search --boxes 10 10 21 40 90 10 23 30 --structure-only --limit 1
+```
+
+</details>
+
+## Arquitectura
+
+<img src="docs/assets/architecture.png" width="100%" alt="Las entradas pasan por análisis local y llegan al agente mediante CLI o MCP. Las descargas y conexiones a modelos externos son opcionales.">
+
+<details>
+<summary><strong>Pantallas, OCR, búsqueda y vídeo</strong></summary>
+
+```bash
+python3 flowsight_screen.py -i evidence/m5/seven_shots/shot_02_code_editor.png --one-shot --canonical
+python3 flowsight_screen.py -i evidence/m3_screen/ui_1080p_after.png -vf "layout,controls,ui_diff=evidence/m3_screen/ui_1080p_before.png"
+python3 flowsight_timeline.py evidence/m5/demo_timeline.mp4 --fps 2
+```
+
+| Módulo | Función |
+|---|---|
+| [Filtros](flowsight_screen.py) | Combina `crop`, `theme`, `layout`, `controls`, `text_bands`, `ocr`, `ui_map`, `ui_diff`, `blocks` y `vlm_probe` con `-vf`. `--json` incluye la huella del contenido |
+| [OCR](flowsight_ocr.py) | Asocia texto a controles y registra motor, versión y confianza. `VISION_COMPLEMENT` sugiere recortes para resolver dudas |
+| [Índice](flowsight_index.py) | `add`, `search` y `purge` guardan y consultan texto y geometría con caducidad. Devuelve recortes para profundizar |
+| [Cambios](flowsight_diff.py) y [vídeo](flowsight_timeline.py) | Sigue controles entre fotogramas, omite cuadros estáticos y sitúa cambios de apariencia, texto y posición en el tiempo |
+| [Bloques](flowsight_blocks.py) | Divide en mitades o cuartos, amplía recursivamente y comprueba continuidad entre bloques |
+| [Fallos](flowsight_corpus.py) | Registra errores confirmados en un corpus privado separado de las lecciones visuales |
+
+Las cajas de pantalla usan `[x0, y0, x1, y1)` con los bordes finales excluidos. Los recortes, las relaciones y las lecciones visuales usan `[x, y, ancho, alto]`. El origen está arriba a la izquierda.
+
+</details>
+
+<details>
+<summary><strong>Pixel art y programas FLOW</strong></summary>
+
+```bash
+python3 flowsight.py index examples/sprite.png "$out/sprite.sqlite" --mode visual
+python3 flowsight.py verify "$out/sprite.sqlite" examples/sprite.png
+```
+
+Para un programa [FLOW](https://github.com/DannyBaanks/FLOW), usa `--mode flow`. Los canales rojo y verde describen el campo vectorial y el azul conserva las instrucciones. Puedes consultar `field`, `instructions` y `scanline`. El análisis estático y la ejecución de la máquina virtual son operaciones independientes.
+
+</details>
+
+## Verificación
+
+<details open>
+<summary><strong>Dependencias, compilación y pruebas</strong></summary>
+
+```bash
+python3 -m pip install -r requirements-dev.txt
+python3 -m pytest -q tests -rs
+sha256sum --quiet -c SHA256SUMS.txt
+```
+
+La [integración continua](.github/workflows/tests.yml) prueba Python 3.10 y 3.12. El conjunto de desarrollo incluye RapidOCR. Para el motor de formas en CPU usa Zig 0.16 con el [atlas incluido](zig_ocr/atlas.manifest.json).
+
+```bash
+(cd zig_ocr && zig build test && zig build -Doptimize=ReleaseFast)
+```
+
+Tesseract es otra opción local. Las pruebas de integración con FLOW necesitan el repositorio hermano en `../FLOW` y su paquete en `PYTHONPATH`. Para probar con capturas de escritorio propias, configura explícitamente `FLOWSIGHT_BENCH_SCREENSHOTS` con una carpeta de PNG de 1920 × 1080.
+
+</details>
+
+<details>
+<summary><strong>Evidencia, límites y evaluación de fotografías</strong></summary>
+
+| Estado | Ejemplo | Cómo contrastarlo |
+|---|---|---|
+| `DEMONSTRATED` | Los canales de un píxel o la igualdad del raster reconstruido | [Pruebas de píxeles](tests/test_pixels.py) y [volumen](tests/test_space.py) |
+| `INFERRED` | La identidad de un objeto o un posible cambio de estado de la interfaz | [Memoria visual](tests/test_visual_memory.py) y [comparación temporal](tests/test_m5_index_and_timeline.py) |
+| `NOT_DEMONSTRATED` | Profundidad física desde un RGB sin calibrar, interactividad real de un control o reconocimiento universal de fotos | [Dos escenas con los mismos píxeles](bench/space_pairs.py) y [evaluación de atención](bench/attention_eval.py) |
+
+El [experimento de una hora](bench/GUIA.md#ciclo-de-una-hora-con-dos-maestros) compara recuperación por ejemplos, atención y ambas juntas. Mide por separado si el objeto aparece entre las regiones propuestas y si el primer resultado acierta nombre y ubicación. Registra ganancias, pérdidas, desacuerdos y tokens. Reserva 20 fotos para comparar al final la memoria inicial con la actualizada.
+
+La ejecución requiere Linux, ISyCode y credenciales del proveedor. Envía fotos públicas de COCO a dos modelos y puede tener costo. Los datos de cada ejecución se generan localmente. El [manifiesto piloto](bench/coco100.json) incluye identificadores, anotaciones y hashes.
+
+**Informes históricos** · [Raster](evidence/m0/GATES.md) · [FLOW](reports/GATES_M1.md) · [Bloques](reports/GATES_M2.md) · [Pantallas](reports/GATES_M3.md) · [OCR y cambios](reports/GATES_M4.md) · [Índice y vídeo](reports/GATES_M5.md)
+
+</details>
+
+<details>
+<summary><strong>Resolver problemas frecuentes</strong></summary>
+
+| Síntoma | Qué revisar |
+|---|---|
+| `DENY` al crear una salida | Elige una ruta nueva. Los visores y paquetes protegen los archivos existentes |
+| OCR ausente o incierto | Instala RapidOCR, compila Zig o configura Tesseract. Consulta la procedencia de la lectura |
+| El agente no encuentra el archivo | Usa una ruta absoluta accesible desde el proceso MCP y confirma el intérprete de la configuración |
+| `UNKNOWN` o memoria vacía | Descarga el extractor y registra ejemplos confirmados. Comprueba `FLOWSIGHT_VISUAL_DIR` |
+| `NO_MATCH` en el índice RGB-D | Revisa la ruta `FLOWSIGHT_RAG_DB`, las dos cajas y los términos de búsqueda |
+| Profundidad desconocida | Adjunta una profundidad alineada y los parámetros de la cámara para consultar medidas métricas |
+
+</details>
+
+## Privacidad y licencia
+
+FlowSight analiza los originales en modo de lectura y devuelve coordenadas. El control del escritorio queda en manos del cliente. Los visores HTML y paquetes exactos pueden incluir píxeles transparentes. Trata esos archivos, los textos OCR y las bases locales como datos sensibles. Mantén las salidas privadas en `reports/pixels-local/`, excluida de Git.
+
+El filtro [`vlm_probe`](flowsight_vlm.py) viene desactivado. Requiere un recorte explícito y autorización adicional para destinos remotos. Si tu cliente usa un modelo externo, revisa qué texto le envía.
+
+El proyecto se distribuye bajo [CC0 1.0](LICENSE). Consulta los [avisos de terceros](THIRD_PARTY_NOTICES.md) para las fuentes, los modelos y los datos de evaluación.
+
+<div align="center">
+  <a href="#flowsight">Volver arriba</a> &middot; <a href="GUIA.md">Guía de píxeles</a> &middot; <a href="bench/GUIA.md">Experimentos</a> &middot; <a href="docs/MCP_REGISTRATION.md">MCP</a> &middot; <a href="https://github.com/DannyBaanks/FlowSight/issues">Reportar un fallo</a>
+</div>
