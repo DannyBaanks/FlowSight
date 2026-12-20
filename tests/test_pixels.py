@@ -117,3 +117,40 @@ def test_mcp(tmp_path):
     assert inspect(**opts, exact=True).startswith("DENY")
     region = inspect(**opts, query="region", x=5, y=8, w=8, h=8, exact=True)
     assert px.render(region).tobytes() == im.crop((5, 8, 13, 16)).tobytes()
+
+
+@pytest.mark.parametrize("pattern", ["random", "sparse", "solid"])
+def test_16bit_lossless_including_invisible_rgb(tmp_path, pattern):
+    import cv2
+    a = np.zeros((73, 81, 4), np.uint16)
+    if pattern == "random":
+        a[:] = np.random.default_rng(44).integers(0, 65536, a.shape, dtype=np.uint16)
+    if pattern != "solid":
+        a[10, 11] = [65534, 33333, 1, 0]
+    source = tmp_path / "deep.png"
+    assert cv2.imwrite(str(source), a)
+    im = px.read_image(source)
+    packet = px.pack(im)
+    recovered = px.unpack(packet)
+    assert isinstance(recovered, px.Raster16)
+    out = cv2.imdecode(np.frombuffer(px.png_bytes(recovered), np.uint8), cv2.IMREAD_UNCHANGED)
+    np.testing.assert_array_equal(a, out)
+    assert px._undeltas(px._deltas(im), *im.size, deep=True).tobytes() == im.tobytes()
+    assert px.render(px.text_map(im, (10, 9, 4, 4), exact=True)).tobytes() == im.crop((10, 9, 14, 13)).tobytes()
+    for budget in (256, 512, 2048):
+        text = px.text_map(im, budget=budget)
+        assert len(text) <= budget
+        assert px.render(text).size == im.size
+    if pattern != "solid":
+        assert "#00018235fffe0000" in px.point(im, 11, 10)
+        assert px.plane(im, (11, 10, 1, 1), "B", 15).endswith("\n1")
+
+
+def test_split16_rejects_nested_containers():
+    hi = np.asarray(noise(90, 60), dtype=np.uint16)
+    packet = px.pack(px.Raster16(hi * 257))
+    assert packet[8] == px.SPLIT16
+    bad = bytearray(packet)
+    bad[px.HEADER.size + 4 + 8] = px.SPLIT16
+    with pytest.raises(ValueError):
+        px.unpack(bad)

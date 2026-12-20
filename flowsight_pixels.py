@@ -1,6 +1,6 @@
-"""FlowSight pixel probes. Lossless RGBA8 storage and bounded, renderable text maps.
+"""FlowSight pixel probes. Lossless RGBA storage and bounded, renderable text maps.
 
-FSP1: big-endian magic, width, height, codec, SHA256 of dimensions + RGBA8,
+FSP1: big-endian magic, width, height, codec, SHA256 of dimensions + RGBA8/16,
 then the payload. The optional text transport is one FSP85 line. Neither
 container is a copy of the camera file. No EXIF rotation or color management.
 """
@@ -19,12 +19,12 @@ import numpy as np
 from PIL import Image, features
 
 HEADER = struct.Struct(">4sHHB32s")
-RAW, DELTA, PNG, WEBP = range(4)
-NAMES = ("raw", "delta-zlib", "png", "webp-lossless")
+RAW, DELTA, PNG, WEBP, RAW16, DELTA16, SPLIT16 = range(7)
+NAMES = ("raw", "delta-zlib", "png", "webp-lossless", "raw16", "delta-zlib16", "split16")
 SYMBOLS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz@#"
 MAX_PIXELS = 16_777_216
 MAX_TEXT = 16_384
-MAX_BYTES = HEADER.size + MAX_PIXELS * 4
+MAX_BYTES = HEADER.size + MAX_PIXELS * 8
 ARMOR = b"FSP85 "
 
 
@@ -32,6 +32,63 @@ def _size(w, h):
     if not (1 <= w <= 8192 and 1 <= h <= 8192 and w*h <= MAX_PIXELS):
         raise ValueError("expected 1..8192 per side, at most 16777216 pixels")
     return w, h
+
+
+class Raster16:
+    """Pillow does not expose four 16-bit channels. Keep all samples in NumPy."""
+    depth = 16
+
+    def __init__(self, pixels):
+        self.height, self.width, channels = pixels.shape
+        self.size = _size(self.width, self.height)
+        if channels != 4 or pixels.dtype != np.uint16:
+            raise ValueError("expected 16-bit RGBA")
+        self.pixels = pixels
+
+    def tobytes(self):
+        return self.pixels.astype(">u2", copy=False).tobytes()
+
+    def crop(self, box):
+        x, y, r, b = box
+        return Raster16(self.pixels[y:b, x:r])
+
+    def getpixel(self, xy):
+        x, y = xy
+        return self.pixels[y, x].tolist()
+
+    def getchannel(self, name):
+        return self.pixels[:, :, "RGBA".index(name)]
+
+    def preview(self):
+        return Image.fromarray((self.pixels >> 8).astype(np.uint8))
+
+
+def _decode16(stream):
+    import cv2
+    with Image.open(stream, formats=["PNG"]) as probe:
+        size = _size(*probe.size)
+        if getattr(probe, "is_animated", False):
+            raise ValueError("expected one static frame")
+        stream.seek(0)
+        raw = stream.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError("oversized PNG")
+    im = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_UNCHANGED)
+    if im is None or im.dtype != np.uint16 or im.shape[1::-1] != size:
+        raise ValueError("invalid 16-bit PNG")
+    return Raster16(cv2.cvtColor(im, cv2.COLOR_GRAY2RGBA if im.ndim == 2 else cv2.COLOR_BGRA2RGBA))
+
+
+def png_bytes(im):
+    if isinstance(im, Raster16):
+        import cv2
+        ok, data = cv2.imencode(".png", cv2.cvtColor(im.pixels, cv2.COLOR_RGBA2BGRA))
+        if not ok:
+            raise ValueError("PNG encoding failed")
+        return data.tobytes()
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
 
 
 def _decode(source, formats, expected=None):
@@ -72,7 +129,8 @@ def read_image(path, packet_only=False):
         if packet_only:
             raise ValueError("rebuild expects an FSP1 or FSP85 packet")
         if head.startswith(b"\x89PNG") and stream.read(25)[24:25] == b"\x10":
-            raise ValueError("16-bit PNG requires explicit conversion to RGBA8")
+            stream.seek(0)
+            return _decode16(stream)
         stream.seek(0)
         return _decode(stream, ["PNG", "JPEG", "WEBP"])
 
@@ -86,29 +144,55 @@ def digest(im):
 def _deltas(im):
     # Decorrelate R and B against G, then predict each byte from the left.
     # uint8 arithmetic is deliberately modulo 256, including hidden RGB at A=0.
-    a = np.array(im)
+    a = im.pixels.copy() if isinstance(im, Raster16) else np.array(im)
     a[:, :, 0] -= a[:, :, 1]
     a[:, :, 2] -= a[:, :, 1]
     a[:, 1:] -= a[:, :-1]
-    return zlib.compress(a.transpose(2, 0, 1).tobytes(), 6)
+    planes = a.transpose(2, 0, 1)
+    if a.dtype == np.uint16:
+        # 8-bit colors expanded to 16 bits have identical high and low bytes.
+        hi = (planes >> 8).astype(np.uint8)
+        lo = planes.astype(np.uint8) - hi
+        return zlib.compress(hi.tobytes() + lo.tobytes(), 6)
+    return zlib.compress(planes.tobytes(), 6)
 
 
-def _undeltas(payload, w, h):
-    limit = w*h*4
+def _undeltas(payload, w, h, deep=False):
+    limit = w*h*(8 if deep else 4)
     decoder = zlib.decompressobj()
     raw = decoder.decompress(payload, limit + 1)
     if len(raw) != limit or not decoder.eof or decoder.unused_data:
         raise ValueError("invalid residual stream")
-    a = np.frombuffer(raw, dtype=np.uint8).reshape(4, h, w)
-    a = a.cumsum(axis=2, dtype=np.uint8)
+    a = np.frombuffer(raw, dtype=np.uint8)
+    if deep:
+        hi, lo = np.split(a, 2)
+        a = (hi.astype(np.uint16) << 8) | (lo + hi)
+    a = a.reshape(4, h, w).cumsum(axis=2, dtype=a.dtype)
     a[0] += a[1]
     a[2] += a[1]
-    return Image.fromarray(a.transpose(1, 2, 0))
+    return (Raster16 if deep else Image.fromarray)(a.transpose(1, 2, 0))
 
 
 def pack(im):
     """Keep the smallest verified payload among available candidates."""
     w, h = _size(*im.size)
+    if isinstance(im, Raster16):
+        best = _deltas(im)
+        codec = DELTA16
+        if len(best) >= w*h*8:
+            codec, best = RAW16, im.tobytes()
+        # Two independent 8-bit packets. The second is a signed correction
+        # modulo 256, so coarse pixels alone remain a usable preview.
+        high = im.preview()
+        coarse = pack(high)
+        if 4 + len(coarse) + HEADER.size < len(best):
+            low = im.pixels.astype(np.uint8) - np.asarray(high)
+            fine = pack(Image.fromarray(low))
+            if 4 + len(coarse) + len(fine) < len(best):
+                codec, best = SPLIT16, struct.pack(">I", len(coarse)) + coarse + fine
+        packet = HEADER.pack(b"FSP1", w, h, codec, digest(im)) + best
+        unpack(packet)
+        return packet
     if im.mode != "RGBA":
         raise ValueError("expected RGBA")
     reference = digest(im)
@@ -143,12 +227,22 @@ def unpack(packet):
         raise ValueError("unknown pixel packet")
     _size(w, h)
     payload = packet[HEADER.size:]
-    if len(payload) > w*h*4:
+    if len(payload) > w*h*(8 if codec >= RAW16 else 4):
         raise ValueError("payload larger than raw pixels")
-    if codec == RAW:
+    if codec == SPLIT16:
+        split = 4 + int.from_bytes(payload[:4], "big")
+        parts = (payload[4:split], payload[split:])
+        for part in parts:
+            if len(part) < HEADER.size or part[4:8] != packet[4:8] or part[8] >= RAW16:
+                raise ValueError("expected two matching 8-bit packets")
+        high, correction = (np.asarray(unpack(part)) for part in parts)
+        im = Raster16((high.astype(np.uint16) << 8) | (high + correction))
+    elif codec == RAW16:
+        im = Raster16(np.frombuffer(payload, ">u2").reshape(h, w, 4).astype(np.uint16))
+    elif codec == RAW:
         im = Image.frombytes("RGBA", (w, h), payload)
-    elif codec == DELTA:
-        im = _undeltas(payload, w, h)
+    elif codec in (DELTA, DELTA16):
+        im = _undeltas(payload, w, h, codec == DELTA16)
     else:
         im = _decode(io.BytesIO(payload), ["PNG" if codec == PNG else "WEBP"], (w, h))
     if digest(im) != reference:
@@ -165,20 +259,23 @@ def _crop(im, box):
 
 def point(im, x, y):
     _crop(im, (x, y, 1, 1))
-    pixel = bytes(im.getpixel((x, y)))
-    bits = " ".join(f"{b:08b}" for b in pixel)
-    return f"EXACT ({x},{y}) RGBA8 #{pixel.hex()} MSB..LSB {bits}"
+    depth = getattr(im, "depth", 8)
+    pixel = im.getpixel((x, y))
+    bits = " ".join(f"{b:0{depth}b}" for b in pixel)
+    color = "".join(f"{b:0{depth//4}x}" for b in pixel)
+    return f"EXACT ({x},{y}) RGBA{depth} #{color} MSB..LSB {bits}"
 
 
 def plane(im, box, channel, bit, budget=2048):
     (x, y), patch = _crop(im, box)
-    if channel not in tuple("RGBA") or not 0 <= bit <= 7:
-        raise ValueError("expected R/G/B/A and bit 0..7")
+    depth = getattr(im, "depth", 8)
+    if channel not in tuple("RGBA") or not 0 <= bit < depth:
+        raise ValueError(f"expected R/G/B/A and bit 0..{depth-1}")
     title = f"EXACT {channel} bit={bit} (0=LSB) xy={x},{y} {patch.width}x{patch.height}"
     if len(title) + (patch.width+1)*patch.height > min(budget, MAX_TEXT):
         raise ValueError("bit plane exceeds budget, request a smaller region")
     a = np.asarray(patch.getchannel(channel))
-    rows = ((a >> bit & 1) + ord("0")).tobytes().decode("ascii")
+    rows = ((a >> bit & 1) + ord("0")).astype(np.uint8).tobytes().decode("ascii")
     return title + "\n" + "\n".join(rows[i:i+patch.width] for i in range(0, len(rows), patch.width))
 
 
@@ -187,15 +284,16 @@ def _grid(pixels):
     w, h = pixels.size
     raw = pixels.tobytes()
     table = {}
-    for i in range(0, len(raw), 4):
-        table.setdefault(raw[i:i+4], len(table))
+    step = 8 if isinstance(pixels, Raster16) else 4
+    for i in range(0, len(raw), step):
+        table.setdefault(raw[i:i+step], len(table))
         if len(table) > len(SYMBOLS):
             break
-    if len(table) <= len(SYMBOLS) and 11*len(table) + w*h < 8*w*h:
+    if len(table) <= len(SYMBOLS) and (step*2+3)*len(table) + w*h < step*2*w*h:
         legend = " ".join(f"{SYMBOLS[j]}={p.hex()}" for p, j in table.items())
-        codes = "".join(SYMBOLS[table[raw[i:i+4]]] for i in range(0, len(raw), 4))
+        codes = "".join(SYMBOLS[table[raw[i:i+step]]] for i in range(0, len(raw), step))
         return legend + "\n" + "\n".join(codes[i:i+w] for i in range(0, len(codes), w))
-    return "hex\n" + "\n".join(raw[i:i+4*w].hex() for i in range(0, len(raw), w*4))
+    return "hex\n" + "\n".join(raw[i:i+step*w].hex() for i in range(0, len(raw), w*step))
 
 
 def _error(patch, restored):
@@ -205,7 +303,10 @@ def _error(patch, restored):
     peak = -1
     for y in range(0, patch.height, 128):
         band = (0, y, patch.width, min(y+128, patch.height))
-        d = np.abs(np.asarray(patch.crop(band), dtype=np.int16) - np.asarray(restored.crop(band)))
+        if isinstance(patch, Raster16):
+            d = np.abs(patch.crop(band).pixels.astype(np.int32) - restored.crop(band).pixels)
+        else:
+            d = np.abs(np.asarray(patch.crop(band), dtype=np.int16) - np.asarray(restored.crop(band)))
         total += int(d.sum())
         maximum = int(d.max())
         if maximum > peak:
@@ -222,36 +323,50 @@ def text_map(im, box=None, budget=2048, exact=False):
     (x, y), patch = _crop(im, box)
     w, h = patch.size
     prefix = f"FSM1 {x} {y} {w} {h}"
-    colors = patch.getcolors(1)
-    if colors or w*h <= budget:
-        grid = patch.crop((0, 0, 1, 1)) if colors else patch
-        result = f"{prefix} {grid.width} {grid.height} EXACT RGBA8\n" + _grid(grid)
+    deep = isinstance(patch, Raster16)
+    depth = 16 if deep else 8
+    solid = np.all(patch.pixels == patch.pixels[0, 0]) if deep else bool(patch.getcolors(1))
+    if solid or w*h <= budget:
+        grid = patch.crop((0, 0, 1, 1)) if solid else patch
+        result = f"{prefix} {grid.width} {grid.height} EXACT RGBA{depth}\n" + _grid(grid)
         if len(result) <= budget:
             return result
     if exact:
         raise ValueError("exact map exceeds budget, request a smaller region or use pack")
     count = min(32, budget // 48)
-    cells = budget - 96 - 11*count
+    cells = max(1, budget - 96 - (19 if deep else 11)*count)
+    preview = patch.preview() if deep else patch
     while cells > 0:
         scale = min(1.0, (cells/(w*h))**0.5)
         gw = max(1, min(cells, int(w*scale)))
         gh = max(1, min(cells//gw, int(h*scale)))
-        grid = patch.resize((gw, gh), Image.Resampling.BOX)
+        grid = preview.resize((gw, gh), Image.Resampling.BOX)
         grid = grid.quantize(count, method=Image.Quantize.FASTOCTREE,
                              dither=Image.Dither.NONE).convert("RGBA")
+        if deep:
+            grid = Raster16(np.asarray(grid, dtype=np.uint16) * 257)
         body = _grid(grid)
         if len(body) + 96 <= budget:
             break
         cells = min(cells-1, int(cells*(budget-96)/len(body)))
     else:
         raise ValueError("increase map budget")
-    restored = grid.resize((w, h), Image.Resampling.NEAREST)
+    restored = _expand(grid, w, h)
     mae, peak, (dx, dy) = _error(patch, restored)
-    quality = f"APPROX RGBA8 mae={mae:.3f} max={peak} at={x+dx},{y+dy}" if peak else "EXACT RGBA8"
+    quality = f"APPROX RGBA{depth} mae={mae:.3f} max={peak} at={x+dx},{y+dy}" if peak else f"EXACT RGBA{depth}"
     result = f"{prefix} {gw} {gh} {quality}\n{body}"
     if len(result) > budget:
         raise ValueError("increase map budget")
     return result
+
+
+def _expand(grid, w, h):
+    # Cell-centred nearest-neighbor with the same tie rule as the web viewer.
+    xs = ((2*np.arange(w)+1)*grid.width)//(2*w)
+    ys = ((2*np.arange(h)+1)*grid.height)//(2*h)
+    if isinstance(grid, Raster16):
+        return Raster16(grid.pixels[ys[:, None], xs])
+    return Image.fromarray(np.asarray(grid)[ys[:, None], xs])
 
 
 def render(text):
@@ -262,26 +377,31 @@ def render(text):
     magic, x, y, w, h, gw, gh, status, mode, *_ = header.split()
     x, y, w, h, gw, gh = map(int, (x, y, w, h, gw, gh))
     _size(w, h)
-    if (magic != "FSM1" or mode != "RGBA8" or status not in ("APPROX", "EXACT")
+    if (magic != "FSM1" or mode not in ("RGBA8", "RGBA16") or status not in ("APPROX", "EXACT")
             or min(x, y) < 0 or not 1 <= gw <= w or not 1 <= gh <= h or len(rows) != gh):
         raise ValueError("invalid map header")
+    step = 8 if mode == "RGBA16" else 4
     if legend == "hex":
-        if any(len(r) != 8*gw for r in rows):
+        if any(len(r) != step*2*gw for r in rows):
             raise ValueError("invalid hex row")
         raw = bytes.fromhex("".join(rows))
     else:
         table = {}
         for entry in legend.split():
             key, value = entry.split("=")
-            if len(key) != 1 or key not in SYMBOLS or key in table or len(value) != 8:
+            if len(key) != 1 or key not in SYMBOLS or key in table or len(value) != step*2:
                 raise ValueError("invalid legend")
             table[key] = bytes.fromhex(value)
         if any(len(r) != gw for r in rows) or not set("".join(rows)) <= table.keys():
             raise ValueError("invalid palette row")
         raw = b"".join(table[c] for row in rows for c in row)
-    if len(raw) != gw*gh*4:
+    if len(raw) != gw*gh*step:
         raise ValueError("invalid RGBA bytes")
-    return Image.frombytes("RGBA", (gw, gh), raw).resize((w, h), Image.Resampling.NEAREST)
+    if step == 8:
+        grid = Raster16(np.frombuffer(raw, ">u2").reshape(gh, gw, 4).astype(np.uint16))
+    else:
+        grid = Image.frombytes("RGBA", (gw, gh), raw)
+    return _expand(grid, w, h)
 
 
 ERRORS = (OSError, ValueError, Image.DecompressionBombError, zlib.error, EOFError, SyntaxError)
@@ -322,16 +442,14 @@ def main(argv=None):
         else:
             im = read_image(args.source, packet_only=args.action == "rebuild")
         if args.action in ("render", "rebuild"):
-            buf = io.BytesIO()
-            im.save(buf, "PNG")
-            _write(args.output, buf.getvalue())
+            _write(args.output, png_bytes(im))
             print(f"PNG {im.width}x{im.height} sha256_wh_rgba={digest(im).hex()}")
         elif args.action == "pack":
             packet = pack(im)
             codec = NAMES[HEADER.unpack_from(packet)[3]]
             data = armor(packet) if args.text else packet
             _write(args.output, data)
-            print(f"EXACT {im.width}x{im.height} codec={codec} raw={im.width*im.height*4} "
+            print(f"EXACT {im.width}x{im.height} codec={codec} raw={im.width*im.height*getattr(im,'depth',8)//2} "
                   f"packet={len(packet)} written={len(data)} sha256_wh_rgba={digest(im).hex()}")
         elif args.action == "map":
             print(text_map(im, args.box, args.budget, args.exact))
