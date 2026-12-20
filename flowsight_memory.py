@@ -19,6 +19,7 @@ import numpy as np
 from PIL import Image
 
 import flowsight_attention as attention
+import flowsight_coverage as coverage
 import flowsight_pixels as px
 import flowsight_relations as rel
 import flowsight_selection as selection
@@ -137,6 +138,20 @@ def attention_input(im):
     return attention.describe(im, energy)
 
 
+def _fit(db, locator):
+    if locator not in ("auto", "learned", "coverage"):
+        return None
+    fit = attention.fitted(db)
+    if locator == "coverage" and fit is not None:
+        return (*fit, coverage.fitted(db))
+    return fit
+
+
+def _invalidate(db):
+    selection.invalidate(db)
+    coverage.invalidate(db)
+
+
 def _locate(im, locator, fit):
     if locator == "grid":
         # Fixed ten-window retrieval control, independent of learned attention
@@ -152,21 +167,25 @@ def _locate(im, locator, fit):
                     for x in offsets
                 )
         return windows, {"locator": "grid"}, None
-    if locator not in ("auto", "baseline", "learned"):
-        raise ValueError("locator must be auto, baseline, grid or learned")
+    if locator not in ("auto", "baseline", "learned", "coverage"):
+        raise ValueError("locator must be auto, baseline, grid, learned or coverage")
     if locator != "baseline":
         # Only use the aggregate fit here, never saved labels or coordinates.
         if fit is not None:
-            count, weights = fit
+            count, weights = fit[:2]
             spatial = features([im], 448)[0]
             matrix = attention.describe(im, np.linalg.norm(spatial, axis=0))
             regions = attention.rank(im.size, matrix, weights)
-            return (
-                regions,
-                {"locator": attention.VERSION, "training_images": count},
-                spatial,
-            )
-        if locator == "learned":
+            used = {"locator": attention.VERSION, "training_images": count}
+            if locator == "coverage":
+                refined = coverage.refine(regions, im.size, spatial, fit[2])
+                used["coverage"] = {
+                    "version": coverage.VERSION,
+                    "changed": refined != regions,
+                }
+                regions = refined
+            return regions, used, spatial
+        if locator in ("learned", "coverage"):
             raise ValueError(
                 f"need {attention.MIN_IMAGES} distinct confirmed object photos"
             )
@@ -175,7 +194,9 @@ def _locate(im, locator, fit):
 
 def locate(im, locator):
     with database() as db:
-        fit = attention.fitted(db) if locator in ("auto", "learned") else None
+        if db is not None and locator == "coverage":
+            db.execute("BEGIN")
+        fit = _fit(db, locator)
     return _locate(im, locator, fit)[:2]
 
 
@@ -318,7 +339,7 @@ def learn(
                     (old["id"], attention.VERSION),
                 ).fetchone()
             ):
-                selection.invalidate(db)
+                _invalidate(db)
                 attention.store(db, old["id"], system)
                 upgraded = True
             return {"status": "DUPLICATE", "id": old["id"], "attention_added": upgraded}
@@ -329,7 +350,7 @@ def learn(
             >= LIMIT
         ):
             raise ValueError("visual memory full")
-        selection.invalidate(db)
+        _invalidate(db)
         cur = db.execute(
             "INSERT INTO lessons(label,sha,box,scene,encoder,positive,source,created,vector) VALUES(?,?,?,?,?,?,?,?,?)",
             (*key, positive, source, now(), vec),
@@ -357,7 +378,7 @@ def forget(memory_id, confirmed=False):
             (now(), memory_id),
         )
         if updated.rowcount:
-            selection.invalidate(db)
+            _invalidate(db)
             attention.withdraw(db, memory_id)
         return {
             "status": "WITHDRAWN" if updated.rowcount else "NOT_FOUND",
@@ -407,11 +428,7 @@ def recall(
         # Fit, policy and lessons must refer to the same revision, even during a write.
         if db is not None:
             db.execute("BEGIN")
-        fit = (
-            attention.fitted(db)
-            if box is None and locator in ("auto", "learned")
-            else None
-        )
+        fit = _fit(db, locator) if box is None else None
         rows = (
             []
             if db is None
