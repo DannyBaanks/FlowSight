@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FlowSight · Dónde mirar</title>
+<style>
+*{box-sizing:border-box}
+body{font:16px/1.45 system-ui;background:#f8f7f1;color:#162c2c;max-width:1180px;margin:auto;padding:20px 4vw 48px}
+header,.eyebrow{font:600 13px/1.4 monospace;letter-spacing:.06em;color:#155851}
+header{display:flex;justify-content:space-between;border-bottom:1px solid #94aba3;padding-bottom:12px}
+h1,h2{font:normal clamp(32px,4vw,50px)/1.05 Georgia;letter-spacing:-.028em;margin:20px 0 12px}
+h2{font-size:28px}p{max-width:85ch;margin:6px 0 16px}
+nav,aside{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:12px 0}
+button,select{font:inherit;max-width:100%;border:1px solid #94aba3;border-radius:6px;background:#fffefa;color:inherit;padding:7px 10px}
+button,select,label{cursor:pointer}
+button:hover{background:#d7eee8}#number{min-width:72px;text-align:center}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+figure{margin:0}figcaption{font-size:15px;margin-top:8px}
+.stage{background:#142524;display:grid;place-items:center;border-radius:6px;min-height:230px;overflow:hidden;margin-top:6px}
+svg{display:block;max-width:100%;height:auto;max-height:49vh}
+rect{stroke-width:3;vector-effect:non-scaling-stroke;fill:none}
+i{display:inline-block;width:13px;height:13px;border:1px solid #19262255;margin:0 4px 0 0}
+small,aside{font-size:14px;color:#405b54}input{accent-color:#165955}
+table{border-collapse:collapse;width:100%;font-size:15px}
+td,th{padding:9px 5px;border-bottom:1px solid #becdc5;text-align:right}
+td:first-child,th:first-child{text-align:left}
+section{overflow:auto}
+@media(max-width:660px){main{grid-template-columns:1fr}body{font-size:15px}header{font-size:11px}table{font-size:13px}.stage{min-height:140px}svg{max-height:38vh}}
+</style>
+<header><span>FLOWSIGHT / ATENCIÓN</span><span>COCO · VAL2017</span></header>
+<h1>¿Dónde miró FlowSight?</h1>
+<p id="lead"></p>
+<nav>
+<select id="set" aria-label="Comparación">
+<option value="all">60 fotos de evaluación</option>
+<option value="gain">Nuevos aciertos de nombre y zona</option>
+<option value="lost">Aciertos perdidos</option>
+<option value="scene">Playas y montañas</option>
+<option value="native">Cajas de los dos maestros</option>
+<option value="pilot">8 lecciones por método</option>
+</select>
+<select id="layer" aria-label="Zona que se muestra">
+<option value="best">Zona elegida con memoria</option>
+<option value="1">Primera propuesta a ciegas</option>
+<option value="5">Primeras cinco propuestas</option>
+<option value="10">Hasta diez propuestas</option>
+</select>
+<button id="prev" aria-label="Anterior">←</button><span id="number"></span><button id="next" aria-label="Siguiente">→</button>
+</nav>
+<aside><strong id="photo"></strong> ·
+<label><input type="checkbox" id="ref" checked> <i style="background:#59ffb2"></i>Referencia</label>
+<span><i style="background:#ff9747"></i>Predicción</span>
+<label id="initial"><input type="checkbox" id="base"> <i style="background:#70caff"></i>Primera caja anterior</label></aside>
+<main id="panels"></main>
+<p id="note"></p>
+<h2>Resultados sobre las mismas fotos</h2>
+<section><table>
+<thead><tr><th>Método</th><th>1 zona</th><th>5 zonas</th><th>10 zonas</th><th>Nombre</th><th>Nombre y zona</th></tr></thead>
+<tbody id="results"></tbody>
+</table></section>
+<p><small>Las cifras cuentan aciertos entre 48 fotos de objetos. Las tres primeras columnas miden la localización sin indicar qué buscar. Las últimas usan el primer resultado de la memoria. Una caja acierta con una intersección sobre unión (IoU) de al menos 50 % con alguna anotación del objeto.</small></p>
+<p><small>Los dos primeros métodos comparten 32 recortes y ocho escenas. Los otros dos solo tienen las mismas ocho fotos de objetos, con cajas de distinta procedencia. Las fotos de enseñanza de los maestros quedan fuera de los 60 casos de evaluación. Las escenas completas se evalúan sin cajas.</small></p>
+<script>
+const [stats,rows]=/*PAYLOAD*/;
+const $=id=>document.getElementById(id),ns="http://www.w3.org/2000/svg";
+let active=[],i=0;
+function iou([x,y,w,h],[a,b,c,d]){
+ const m=Math.max(0,Math.min(x+w,a+c)-Math.max(x,a))*Math.max(0,Math.min(y+h,b+d)-Math.max(y,b));
+ return m/(w*h+c*d-m)
+}
+function node(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+function panel(r,name,boxes,caption){
+ const fig=node('figure',''),title=node('div',name),frame=node('div','');
+ title.className='eyebrow';frame.className='stage';
+ const svg=document.createElementNS(ns,'svg');
+ const [w,h]=r.size;svg.setAttribute('viewBox','0 0 '+w+' '+h);svg.setAttribute('width',w);
+ function shape(tag,attrs){const a=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))a.setAttribute(k,v);svg.append(a)}
+ shape('image',{href:r.image,width:w,height:h});
+ const draw=([x,y,width,height],stroke,dash='none')=>shape('rect',{x,y,width,height,stroke,'stroke-dasharray':dash});
+ if($('ref').checked)r.refs.forEach(b=>draw(b,'#59ffb2'));
+ if(r.models&&$('base').checked&&r.original.length)draw(r.original[0],'#70caff');
+ boxes.forEach(b=>draw(b,'#ff9747','9 4'));
+ if(r.refs.length&&boxes.length)caption+=' · IoU '+Math.round(100*Math.max(...boxes.flatMap(b=>r.refs.map(t=>iou(b,t)))))+'%';
+ frame.append(svg);fig.append(title,frame,node('figcaption',caption));$('panels').append(fig)
+}
+function show(){
+ const r=active[i];$('panels').replaceChildren();$('number').textContent=(r?i+1:0)+' / '+active.length;
+ $('photo').textContent=r?'COCO '+r.id+' · '+r.label:'Sin ejemplos';
+ $('initial').hidden=!r?.models;$('layer').disabled=!!r?.models;
+ $('note').textContent='';
+ if(!r)return;
+ if(r.models){
+  for(const [name,b] of r.models)panel(r,name,b?[b]:[],b?'Caja nativa':'Sin propuesta');
+  $('note').textContent=r.accepted?'Ambos modelos coincidieron entre sí y con COCO. La caja promedio se guardó en la memoria experimental.':'La pareja no pasó el control.';
+  return
+ }
+ const pilot=$('set').value==='pilot';
+ for(const [key,title] of pilot?[['control','8 CAJAS DE COCO'],['teachers','8 CAJAS DE MAESTROS']]:[['baseline','ANTES'],['learned','ATENCIÓN APRENDIDA']]){
+   const v=r.views[key],h=v.best,layer=$('layer').value;
+   if(layer==='best')panel(r,title,h&&!h.scene?[h.box]:[],h?h.label+(h.scene?' · escena completa':''):'Sin evidencia');
+   else panel(r,title,v.regions.slice(0,+layer),'Propuestas sin etiqueta')
+ }
+ $('note').textContent=pilot?'Se compara el mismo conjunto de ocho fotos de enseñanza.':'La referencia se usa para evaluar después de predecir.';
+}
+function filter(first){
+ const k=$('set').value;
+ active=rows.filter(r=>k==='all'?!r.models:k==='pilot'?r.views.teachers&&r.views.control:r.kind===k);
+ i=Math.max(0,active.findIndex(r=>r.id===first));show()
+}
+$('lead').textContent='Con los mismos 40 ejemplos en memoria, FlowSight pasó de '+stats.main.baseline.joint+' a '+stats.main.learned.joint+' aciertos de nombre y ubicación en 48 fotos de objetos. La primera propuesta aislada pasó de '+stats.main.baseline.blind1+' a '+stats.main.learned.blind1+'.';
+for(const [title,d] of [['Antes',stats.main.baseline],['Atención aprendida',stats.main.learned],['8 cajas de COCO',stats.control?.learned],['8 cajas de maestros',stats.teachers?.learned]]){
+ if(!d)continue;
+ const tr=node('tr','');for(const cell of [title,d.blind1,d.blind5,d.blind10,d.name,d.joint])tr.append(node('td',cell));$('results').append(tr)
+}
+$('set').onchange=()=>filter(active[i]?.id);
+for(const id of ['layer','ref','base'])$(id).onchange=show;
+function step(n){if(active.length){i=(i+n+active.length)%active.length;show()}}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);filter(270705);
+</script>
+</html>

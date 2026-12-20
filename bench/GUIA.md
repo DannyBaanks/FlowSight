@@ -477,7 +477,7 @@ El extractor local usa la activación anterior a la clasificación de [MobileNet
 
 | Herramienta | Qué pedir al agente |
 |---|---|
-| `visual_recall` | Pasar `image_path` sin pistas. Con `propose_only=true` solo devuelve propuestas de activación y contornos FSR1. Sin ese parámetro compara también con la memoria y puede recuperar la ubicación conocida de una foto repetida. |
+| `visual_recall` | Pasar `image_path` sin pistas. Con `propose_only=true` devuelve zonas sin consultar etiquetas ni cajas individuales. Consulta [Atención aprendida](#atención-aprendida) para comparar los dos métodos. Sin ese parámetro compara también con la memoria y puede recuperar la ubicación conocida de una foto repetida. |
 | `visual_teach` | Registrar `image_path`, `label`, `box` y `confirmed=true`. Para una escena entera omitir la caja y usar `scene=true`. `source` identifica al origen, por defecto `human`. |
 | `visual_reject` | Mismos parámetros, indicando la etiqueta equivocada. Un negativo cercano descarta ese candidato para esa etiqueta y zona. |
 | `visual_verify` | Contrastar una etiqueta exacta y una caja opcional. Si buscas un pez, escribe la etiqueta guardada, por ejemplo `pez`. No traduce sinónimos. |
@@ -592,3 +592,116 @@ La ruta predeterminada es `~/.local/share/flowsight/visual/memory.sqlite` en Lin
 | DENY | Comprueba confirmación, coordenadas, acceso, conflicto con una lección anterior o pesos del extractor. |
 
 **Trampas.** La prueba tiene diez fotos por categoría, cuatro para memoria y seis para evaluación. Las ocho clases de objetos tienen cajas COCO. Montaña y playa usan coincidencia en al menos dos descripciones, con más de un tema posible por foto. Para objetos se usa la anotación de mayor área como recorte de referencia. El acierto de localización exige IoU de al menos 0,50 con alguna caja anotada de esa categoría. `joint` exige además el nombre correcto en la primera respuesta. El coseno no mide certeza. El umbral de 0,48 y el margen de 0,035 frente a negativos son heurísticos. Esta prueba no mide rechazo de categorías desconocidas ni demuestra una mejora general de localización.
+
+## Atención aprendida
+
+En ISyCode adjunta una fotografía y pide «Usa visual_recall con propose_only=true y locator=auto. Sin darte pistas, ¿qué cinco zonas revisarías? Luego consulta la memoria y compara con locator=baseline».
+
+**Regla de oro.** Registra primero la predicción sin pistas. Mantén la foto de evaluación fuera del entrenamiento, incluso para corregir un fallo, hasta terminar la medición. La revisión de un maestro que ya vio una predicción se guarda por separado.
+
+### Usar las correcciones en esta máquina
+
+Cada `visual_teach` confirmado con caja de objeto añade una contribución al localizador. Al reunir ocho imágenes distintas se activa el ajuste. Los negativos de clase y los paisajes completos siguen en la memoria de reconocimiento. Un falso positivo de ave puede ser un gato, por eso no lo tratamos como fondo vacío. `visual_forget` retira también la contribución espacial y recalcula el ajuste en la misma transacción. El servidor anterior necesita reiniciarse si ya estaba abierto.
+
+Las lecciones antiguas no contienen los píxeles para calcular el nuevo ajuste. Para migrarlas vuelve a presentar exactamente la misma imagen, etiqueta y caja. En esta instalación ya se hizo con los 40 ejemplos de COCO. La respuesta individual de cada ejemplo actualizado dice `attention_added=true`. El comando de carga resume las coincidencias de ID.
+
+```bash
+taskset -c 0-3 python3 -B bench/visual_eval.py seed
+```
+
+```text
+{'DUPLICATE': 40}
+```
+
+| Opción o campo | Lectura |
+|---|---|
+| `locator=auto` | Usa la atención aprendida si hay suficientes fotos y el método anterior en caso contrario. |
+| `locator=baseline` | Usa activaciones y contornos sin consultar el ajuste. |
+| `locator=learned` | Exige suficientes ejemplos de objetos. Si faltan, devuelve DENY. |
+| `locator=provided` | El agente entregó un recorte. No es una prueba de descubrimiento autónomo. |
+| `spatial-ridge-1` y `training_images` | Versión del ajuste usado y número de fotos distintas que lo sustentan. |
+| `similarity` y `rank_score` | Coseno y valor de ordenación. Al recuperar objetos nuevos se penalizan las zonas tardías con 0,03 por el logaritmo natural de uno más el índice de la propuesta, contado desde cero. |
+
+A partir de la imagen se miden 40 rasgos en 3779 ventanas de diferentes escalas. Incluyen la activación de MobileNet, la geometría y las diferencias de color, contorno y textura entre el interior y el anillo de alrededor. Se ajusta una regresión regularizada al cuadrado del solapamiento con la caja confirmada. Las ventanas muy parecidas compiten por una de diez plazas. Los parámetros de MobileNet se mantienen fijos. La memoria guarda estadísticas numéricas por lección además del vector de reconocimiento. La herramienta que propone zonas solo usa el ajuste agregado. El umbral de ocho imágenes es una elección de este piloto.
+
+### Reproducir la enseñanza con visión nativa
+
+Ejecuta desde la raíz de FlowSight con el conjunto ya instalado. Estos pasos de red son opcionales. El primero envía ocho JPEG públicos de enseñanza a los dos modelos de Adaption mediante el transporte autorizado de ISyCode. Consume cuota. El segundo repite las respuestas vacías. La primera corrida usó un límite de 1400 tokens, ampliado después a 4096. Se muestran los registros de esa corrida. El código actual emplea el límite ampliado desde el principio. Usa rutas de salida libres al repetir.
+
+Los siguientes comandos se ejecutaron desde la raíz del workspace ISyCo. Las variables apuntaban a `fs="$HOME/Development/ISyCo_Git/FlowSight"`, `ipy="$HOME/Development/ISyCo_Git/ISyCode/.venv/bin/python"` y `dst="$fs/.git/attention-v1"`. El directorio de evidencia debe existir. ISyCode comprueba los permisos de red y del proveedor. Ninguna herramienta MCP de memoria envía fotos por sí sola.
+
+```bash
+"$ipy" -B "$fs/bench/attention_teachers.py" --send-public-coco --out "$dst/native.jsonl"
+```
+
+```text
+qwen4-35b-a3b 244592 received
+qwen4-35b-a3b 145591 received
+qwen4-35b-a3b 478862 received
+qwen4-35b-a3b 547336 received
+deepseek-v4.1-flash-1017 244592 unverified
+qwen4-35b-a3b 561009 received
+qwen4-35b-a3b 501523 received
+qwen4-35b-a3b 113403 unverified
+deepseek-v4.1-flash-1017 145591 unverified
+qwen4-35b-a3b 535156 received
+deepseek-v4.1-flash-1017 478862 received
+deepseek-v4.1-flash-1017 547336 received
+deepseek-v4.1-flash-1017 561009 received
+deepseek-v4.1-flash-1017 501523 received
+deepseek-v4.1-flash-1017 113403 unverified
+deepseek-v4.1-flash-1017 535156 unverified
+```
+
+```bash
+"$ipy" -B "$fs/bench/attention_teachers.py" --send-public-coco --retry-empty "$dst/native.jsonl" --out "$dst/retry.jsonl"
+```
+
+```text
+qwen4-35b-a3b 113403 received
+deepseek-v4.1-flash-1017 244592 received
+deepseek-v4.1-flash-1017 145591 received
+deepseek-v4.1-flash-1017 113403 received
+deepseek-v4.1-flash-1017 535156 received
+```
+
+La auditoría opcional muestra la foto y las primeras cajas de FlowSight para dos casos de enseñanza. Solo acepta el registro original de propuestas a ciegas, verificado por hash. Esta respuesta no participa en el ajuste.
+
+```bash
+"$ipy" -B "$fs/bench/attention_teachers.py" --send-public-coco --review "$fs/reports/pixels-local/birds/run3/blind.jsonl" --out "$dst/review.jsonl"
+```
+
+```text
+qwen4-35b-a3b 547336 received
+deepseek-v4.1-flash-1017 547336 received
+qwen4-35b-a3b 561009 received
+deepseek-v4.1-flash-1017 561009 received
+```
+
+### Comparar métodos sin volver a usar la red
+
+Vuelve a la raíz de FlowSight. El evaluador exige una carpeta de salida y una memoria nuevas. La prueba usa tres bases privadas aisladas. La base principal de evaluación tiene 32 objetos y ocho escenas. La de maestros recibe una caja media por acuerdo verificado y el control recibe las cajas originales de las mismas ocho fotos. Los modelos vieron la lista de clases posibles. El programa selecciona la etiqueta esperada a partir de COCO y exige que los dos modelos la hayan detectado, que las dos cajas coincidan entre sí y que ambas y su promedio coincidan con la referencia. El mínimo de IoU es 0,50. No se admite una respuesta de revisión como voto independiente.
+
+```bash
+taskset -c 0-3 python3 -B bench/attention_eval.py --out reports/pixels-local/birds/attention1 --memory "$HOME/.local/share/flowsight/attention-1220-1" .git/attention-v1/{native,retry}.jsonl
+```
+
+```text
+Accepted 8
+main learned {'n': 60, 'top1': 41, 'unknown': 0, 'objects': 48, 'name': 35, 'joint': 20, 'blind1': 11, 'blind5': 32, 'blind10': 33, 'scene_name': 6}
+main baseline {'n': 60, 'top1': 41, 'unknown': 0, 'objects': 48, 'name': 38, 'joint': 11, 'blind1': 14, 'blind5': 24, 'blind10': 27, 'scene_name': 3}
+teachers learned {'n': 48, 'top1': 35, 'unknown': 0, 'objects': 48, 'name': 35, 'joint': 15, 'blind1': 11, 'blind5': 25, 'blind10': 29}
+control learned {'n': 48, 'top1': 34, 'unknown': 0, 'objects': 48, 'name': 34, 'joint': 15, 'blind1': 11, 'blind5': 27, 'blind10': 32}
+```
+
+```bash
+python3 -B bench/attention_report.py reports/pixels-local/birds/attention1
+```
+
+```text
+report 68 photos reports/pixels-local/birds/attention1/index.html
+```
+
+Abre el HTML junto a sus archivos originales. Verde indica anotación y naranja predicción. En las fotos de maestros puedes activar en azul la primera región de FlowSight. Las vistas de evaluación muestran las 60 fotos reservadas. En la vista con ocho lecciones se comparan solo las 48 de objetos.
+
+**Trampas.** `blind1`, `blind5` y `blind10` cuentan fotos de objeto con una caja correcta entre las primeras propuestas. `name` exige el nombre en la primera recuperación. `joint` exige además la caja correcta. En este piloto la atención ganó en cinco y diez propuestas y en el acierto conjunto, pero perdió aciertos en la primera propuesta y en el nombre aislado del objeto. La recuperación cambia tanto la selección de ventanas como su prioridad. Los maestros se evaluaron sobre ocho fotos elegidas de clases conocidas. No se ha demostrado que dos modelos sin referencia puedan sustituir una corrección verificada. Los recibos se conservan como evidencia de ejecución local. El evaluador consume registros locales de confianza y no autentica por sí mismo un archivo aportado por terceros.
