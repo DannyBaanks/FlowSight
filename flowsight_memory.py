@@ -21,6 +21,7 @@ from PIL import Image
 import flowsight_attention as attention
 import flowsight_coverage as coverage
 import flowsight_decision as decision
+import flowsight_linked as linked
 import flowsight_multiscale as multiscale
 import flowsight_pixels as px
 import flowsight_relations as rel
@@ -171,7 +172,9 @@ def _locate(im, locator, fit):
                 )
         return windows, {"locator": "grid"}, None
     if locator not in ("auto", "baseline", "learned", "coverage", "multiscale"):
-        raise ValueError("locator must be auto, baseline, grid, learned, coverage or multiscale")
+        raise ValueError(
+            "locator must be auto, baseline, grid, learned, coverage or multiscale"
+        )
     if locator != "baseline":
         # Only use the aggregate fit here, never saved labels or coordinates.
         if fit is not None:
@@ -310,6 +313,7 @@ def learn(
     scene=False,
     positive=True,
     source="human",
+    link_scales=False,
 ):
     if confirmed is not True:
         raise ValueError("requires an explicit correction or verified annotation")
@@ -317,6 +321,8 @@ def learn(
         raise ValueError(
             "objects need a confirmed box; scene=true only for whole scenes"
         )
+    if link_scales and (scene or not positive):
+        raise ValueError("scale links require a confirmed positive object")
     label = clean(label)
     source = clean(source)
     sha, im = load(image_path, box)
@@ -329,6 +335,7 @@ def learn(
         system = attention.contribution(
             attention_input(im), attention.targets(im.size, box)
         )
+    views = linked.describe(im, [box], features)[0] if link_scales else None
     key = (label, sha, json.dumps(box), scene, VERSION)
     with database(True) as db:
         old = db.execute(
@@ -349,7 +356,14 @@ def learn(
                 _invalidate(db)
                 attention.store(db, old["id"], system)
                 upgraded = True
-            return {"status": "DUPLICATE", "id": old["id"], "attention_added": upgraded}
+            if views is not None:
+                linked.store(db, old["id"], views)
+            return {
+                "status": "DUPLICATE",
+                "id": old["id"],
+                "attention_added": upgraded,
+                **({"linked": linked.VERSION} if link_scales else {}),
+            }
         if (
             db.execute(
                 "SELECT count(*) FROM lessons WHERE withdrawn IS NULL"
@@ -364,6 +378,8 @@ def learn(
         )
         if system is not None:
             attention.store(db, cur.lastrowid, system)
+        if views is not None:
+            linked.store(db, cur.lastrowid, views)
         return {
             "status": "TAUGHT" if positive else "REJECTED",
             "id": cur.lastrowid,
@@ -371,6 +387,7 @@ def learn(
             "box": box,
             "source": source,
             "attention_added": system is not None,
+            **({"linked": linked.VERSION} if link_scales else {}),
         }
 
 
@@ -387,6 +404,7 @@ def forget(memory_id, confirmed=False):
         if updated.rowcount:
             _invalidate(db)
             attention.withdraw(db, memory_id)
+            linked.withdraw(db, memory_id)
         return {
             "status": "WITHDRAWN" if updated.rowcount else "NOT_FOUND",
             "id": memory_id,
@@ -489,8 +507,8 @@ def recall(
     if propose_only and (box is not None or label):
         raise ValueError("blind proposals take only an image")
     sha, im = load(image_path, box)
-    if selector not in ("auto", "legacy", "context", "decision"):
-        raise ValueError("selector must be auto, legacy, context or decision")
+    if selector not in ("auto", "legacy", "context", "decision", "linked"):
+        raise ValueError("selector must be auto, legacy, context, decision or linked")
     if selector == "decision" and (locator != "coverage" or label or box is not None):
         raise ValueError("decision requires coverage on an unlabeled full photo")
     if propose_only:
@@ -510,6 +528,10 @@ def recall(
                 (VERSION, label, label, box is not None, LIMIT),
             ).fetchall()
         )
+        if selector == "linked":
+            if label:
+                raise ValueError("linked recall takes no label hint")
+            links = linked.read(db, rows)
         if selector == "decision":
             weights = decision.fitted(db)
         if selector == "auto":
@@ -543,7 +565,7 @@ def recall(
     # Keep the class ordering and its first-stage scores intact. The second
     # stage refines only the top object, never a scene or an explicit correction.
     if (
-        selector in ("context", "decision")
+        selector in ("context", "decision", "linked")
         and spatial is not None
         and not label
         and hits
@@ -556,11 +578,11 @@ def recall(
             candidates, im.size, spatial, rows, memory, scores, pos
         )
         if selector == "decision":
-            features = decision.measure(
+            measurements = decision.measure(
                 candidates, im.size, spatial, rows, memory, scores, pos, fit[2][0]
             )
             choice, result["decision"] = decision.choose(
-                candidates, choice, im.size, features, weights
+                candidates, choice, im.size, measurements, weights
             )
         winner = candidates[choice]
         result["selection"] = trace
@@ -568,6 +590,27 @@ def recall(
             "similarity": round(winner["similarity"], 4),
             "rank_score": top["rank_score"],
         }
+    if selector == "linked":
+        if any(r["sha"] == sha for r in rows):
+            result["linked"] = {
+                "version": linked.VERSION,
+                "changed": False,
+                "reason": "same_image",
+            }
+        else:
+            ranked, result["linked"] = linked.rerank(
+                im,
+                regions,
+                rows,
+                memory,
+                vectors,
+                links,
+                alternatives,
+                result["hits"],
+                features,
+                provided=box is not None,
+            )
+            result["hits"] = ranked[:limit]
     result["status"] = "HYPOTHESIS" if hits else "UNKNOWN"
     if blocked:
         result["counterexample"] = max(blocked, key=lambda x: x["similarity"])
