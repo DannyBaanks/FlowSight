@@ -13,8 +13,10 @@ import flowsight_relations as rel
 
 SEEDS = range(2300, 2380)
 HOLDOUT = range(4000, 4100)
-POLICIES = {"single50": dict(levels=(50,), interiors=False),
-            "edges": dict(interiors=False), "combined": {}}
+CONFIRM = range(5000, 5100)
+POLICIES = {"single50": dict(levels=(50,), interiors=False, denoise=False),
+            "edges": dict(interiors=False, denoise=False),
+            "combined": dict(denoise=False), "filtered": {}}
 
 
 def scene(seed):
@@ -98,9 +100,12 @@ def evaluate(seeds, compress=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path)
-    parser.add_argument("--calibrate", action="store_true")
+    split = parser.add_mutually_exclusive_group()
+    split.add_argument("--calibrate", action="store_true")
+    split.add_argument("--confirm", action="store_true")
     parser.add_argument("--jpeg", action="store_true")
     args = parser.parse_args()
-    results = evaluate(SEEDS if args.calibrate else HOLDOUT, args.jpeg)
+    seeds = SEEDS if args.calibrate else CONFIRM if args.confirm else HOLDOUT
+    results = evaluate(seeds, args.jpeg)
     if args.out:
         rel.px._write(args.out, json.dumps(results, separators=(",", ":")).encode())

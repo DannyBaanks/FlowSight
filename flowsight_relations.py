@@ -40,12 +40,12 @@ class Region:
         return x+w/2, y+h/2
 
 
-def _interiors(variation, edges, low):
+def _interiors(variation, edges, tolerance):
     # A weak spot in a boundary can join an entire shape to the background.
     # Recover it from smooth neighboring pixels only if much of its perimeter
     # also lies near an independently measured edge.
     kernel = np.ones((5, 5), np.uint8)
-    flat = (variation <= low//25).astype(np.uint8)
+    flat = (variation <= tolerance).astype(np.uint8)
     core = cv2.morphologyEx(flat, cv2.MORPH_OPEN, kernel)
     grown = cv2.dilate(core, kernel)
     near = cv2.dilate(edges, kernel)
@@ -56,7 +56,7 @@ def _interiors(variation, edges, low):
             yield contour
 
 
-def _contours(smooth, low, variation):
+def _contours(smooth, low, variation, tolerance):
     # Hysteresis follows weak edges connected to strong ones, across RGB channels.
     edges = cv2.Canny(smooth, low, 2*low, L2gradient=True)
     closed = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
@@ -66,7 +66,7 @@ def _contours(smooth, low, variation):
     opened = cv2.morphologyEx(closed, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     islands = list(cv2.findContours(opened, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0])
     if variation is not None:
-        islands.extend(_interiors(variation, edges, low))
+        islands.extend(_interiors(variation, edges, tolerance))
     for contour in sorted(islands, key=cv2.contourArea, reverse=True)[:64]:
         box = cv2.boundingRect(contour)
         area = cv2.contourArea(contour)
@@ -108,7 +108,7 @@ def _measure(rgb, original, candidate):
                   tuple(bands), axis)
 
 
-def regions(im, limit=6, *, levels=LEVELS, interiors=True):
+def regions(im, limit=6, *, levels=LEVELS, interiors=True, denoise=True):
     """One vote per edge threshold. Overlapping boxes compete for a single slot."""
     if not 1 <= limit <= MAX_REGIONS:
         raise ValueError("expected 1..16 regions")
@@ -120,12 +120,16 @@ def regions(im, limit=6, *, levels=LEVELS, interiors=True):
     preview = im.preview() if isinstance(im, px.Raster16) else im
     rgba = preview.convert("RGBA").resize(size, Image.Resampling.BOX)
     rgb = np.asarray(Image.alpha_composite(Image.new("RGBA", size, "#808080"), rgba).convert("RGB"))
-    smooth = cv2.GaussianBlur(rgb, (5, 5), .9)
+    # Smooth compression artifacts without averaging across strong edges.
+    # Measurements of local color still use the unfiltered preview.
+    signal = cv2.bilateralFilter(rgb, 7, 25, 3) if denoise else rgb
+    smooth = cv2.GaussianBlur(signal, (5, 5), .9)
     # Maximum per-channel range among the eight neighbors and the center.
     variation = None
     if interiors:
         variation = cv2.morphologyEx(smooth, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)).max(axis=2)
-    layers = [list(_contours(smooth, t, variation)) for t in levels]
+    layers = [list(_contours(smooth, t, variation, 4+t//18 if denoise else t//25))
+              for t in levels]
     candidates = []
     for layer in layers:
         for box, area, contour in layer:

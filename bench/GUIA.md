@@ -119,3 +119,80 @@ El selector aprende una puntuación lineal de diez medidas de píxeles. La búsq
 - Un error medio pequeño puede ocultar un objeto completo. FSL1 puede agrupar varias superficies o señalar una textura.
 - La vista RGBA16 usa los ocho bits superiores. La transparencia parcial puede redondearse al rasterizar el dibujo en otro programa. El mapa conserva los valores de su propia paleta.
 - La prueba con ISyCode usa el cliente de terminal sin herramientas. Un fallo de transporte queda en el archivo de registro. Una respuesta ausente no tiene puntuación.
+
+## Ver cómo se relacionan los píxeles
+
+```bash
+python3 -B bench/relations_view.py evidence/m5/seven_shots/shot_02_code_editor.png --html reports/pixels-local/relaciones-editor.html
+```
+
+**Regla de oro.** Un contorno puede pertenecer a un reflejo, una sombra o varios objetos juntos. Verifica en el original antes de atribuirle una identidad. El HTML incluye una miniatura local.
+
+```text
+FSR1 APPROX 1280x720 regions=6
+```
+
+Abre el HTML y elige una región para ver su silueta, tamaño y relación con otra región. La opción **Aislar selección** oculta el resto de contornos. En una instalación nueva crea primero la carpeta del ejemplo del inicio. Para estudiar una foto, cambia la ruta de entrada y el nombre de salida. El visor se abre sin conexión.
+
+Para obtener solo el texto usa la siguiente consulta.
+
+```bash
+python3 -B flowsight_relations.py evidence/m5/seven_shots/shot_02_code_editor.png --budget 512
+```
+
+```text
+FSR1 1280 720 APPROX contour candidates, not object IDs
+x,y,w,h px top-left | axis | votes/5 | fill%,mirrorLR% | RGB top/mid/base
+R1 77,538,173,51 | horizontal | 5/5 | 99,99 | 16a34a/16a34a/16a34a
+R2 274,178,126,16 | horizontal | 4/5 | 87,90 | 5a5d65/484b53/44474f
+R2 vs R1 centers: right,above box-gap=344.8px height-ratio=0.31
+R3 149,16,115,21 | horizontal | 4/5 | 76,86 | 1c202c/545963/575b66
+R3 vs R2 centers: left,above box-gap=141.4px height-ratio=1.31
+More omitted.
+```
+
+En ISyCode con el servidor actualizado pide `flowsight_inspect_lossless` con `mode="pixels"`, `query="relations"`, `limit=6` y `max_chars=700`. Usa `query="focus"` para ver el contexto de color. Ambos métodos admiten un mínimo de 512 caracteres por consulta. Para mantener 2048 en total, reserva 700 para las relaciones, 1346 para el mapa y dos saltos de línea.
+
+El detector usa una vista de hasta 480 píxeles por lado y mide la variación de color del píxel central y sus ocho vecinos. Combina bordes conectados con interiores de color parecido cuyo perímetro coincide en parte con esos bordes. El filtro bilateral reduce las variaciones locales de compresión. En el texto, cada región se compara con la región anterior de centro más cercano.
+
+| Campo | Interpretación |
+|---|---|
+| FSR1 APPROX | Geometría aproximada en coordenadas originales. El ancho y el alto siguen al origen superior izquierdo. |
+| axis | Eje principal de la silueta. En una forma compacta no predomina ninguna dirección. |
+| votes/5 | Cuántos umbrales de contraste producen cajas con intersección sobre unión de al menos 0,60. No equivale a certeza de identidad. |
+| fill%,mirrorLR% | Porcentaje ocupado de la caja y coincidencia de la silueta con su reflejo izquierda-derecha, medida como intersección sobre unión. |
+| RGB | Medianas de color de los tercios superior, medio e inferior del interior estimado, antes de filtrar. |
+| centers, box-gap, height-ratio | Dirección entre centros, distancia mínima entre cajas y altura de la primera región dividida por la de referencia. Distancia cero también puede significar cajas superpuestas. |
+| More omitted | El presupuesto dejó fuera regiones completas. Aumenta el presupuesto o reduce la imagen a una zona de interés. |
+| No stable contours | En esta escala no hubo regiones suficientemente repetibles. Los detalles muy finos pueden haber desaparecido. |
+| DENY | Revisa la ruta, los límites y el modo. Para muestras exactas usa point o region. |
+
+### Repetir la prueba de relaciones
+
+Usa las mismas dependencias del entrenamiento. Las siguientes salidas corresponden a las semillas de confirmación 5000 a 5099. La opción `--out` guarda resultados por escena en un archivo nuevo. Para repetir los comandos elige un directorio ya creado y destinos libres.
+
+```bash
+PYTHONPATH="../ISyVG:../FlowGen:../FLOW" OPENBLAS_NUM_THREADS=1 taskset -c 0-3 python3 -B bench/relations_eval.py --confirm --out .git/rel/confirm-raw.json
+```
+
+```text
+single50 scenes 100 found=93 correct=93 background=0 shuffled=0
+edges scenes 100 found=93 correct=93 background=0 shuffled=0
+combined scenes 100 found=100 correct=100 background=0 shuffled=0
+filtered scenes 100 found=97 correct=97 background=0 shuffled=0
+```
+
+```bash
+PYTHONPATH="../ISyVG:../FlowGen:../FLOW" OPENBLAS_NUM_THREADS=1 taskset -c 0-3 python3 -B bench/relations_eval.py --confirm --jpeg --out .git/rel/confirm-jpeg.json
+```
+
+```text
+single50 scenes 100 found=71 correct=71 background=1 shuffled=0
+edges scenes 100 found=67 correct=67 background=0 shuffled=0
+combined scenes 100 found=69 correct=69 background=0 shuffled=0
+filtered scenes 100 found=97 correct=97 background=0 shuffled=0
+```
+
+Se comparan un umbral, cinco umbrales, la incorporación de interiores y la versión final con filtro bilateral y tolerancia ajustada. Cada escena incluye dos rectángulos o elipses alargados sobre campos sintéticos. La prueba JPEG usa calidad 75. **found** exige que las dos primeras cajas coincidan con las verdaderas, con intersección sobre unión de al menos 0,50 en cada una. **correct** exige además los dos ejes y los signos de ambos desplazamientos. **background** y **shuffled** cuentan escenas que produjeron algún candidato sobre fondos sin figuras y sobre píxeles barajados respectivamente.
+
+El control barajado conserva los valores RGB y rompe la vecindad. Un resultado bueno en este ensayo no mide profundidad, reconocimiento de categorías ni desempeño general en fotografías.

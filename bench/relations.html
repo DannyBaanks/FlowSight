@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FlowSight · Contornos y relaciones</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef3f7;color:#142f48;font:16px/1.45 Ubuntu,system-ui,sans-serif}
+main{max-width:1520px;margin:auto;padding:36px 4vw}
+header,nav,footer,button,summary{display:flex;justify-content:space-between;align-items:center;gap:12px}
+header{color:#285879;font-size:17px}
+h1{font-size:clamp(32px,4vw,56px);letter-spacing:-.04em;line-height:1.15;margin:30px 0}
+section{display:grid;grid-template-columns:minmax(0,2.6fr) minmax(274px,1fr);gap:24px}
+figure{margin:0;position:relative;background:#182f48;overflow:hidden;border-radius:10px}
+img,svg{width:100%;display:block}
+svg{position:absolute;inset:0;height:100%}
+polygon{stroke:#fff;stroke-width:1.5;vector-effect:non-scaling-stroke;fill:#ffffff0a}
+.active polygon{stroke:#ffdd56;stroke-width:3;fill:#ffdd5620}
+g{cursor:pointer}
+text{font-weight:bold;text-anchor:middle;fill:white;paint-order:stroke;stroke:#142f48;stroke-linejoin:round}
+.active text{fill:#ffdd56}
+nav{flex-wrap:wrap;padding:14px 0}
+label,summary,button,input{cursor:pointer}
+input{accent-color:#164d78;vertical-align:middle;width:18px;height:18px}
+aside{background:#fff;border-radius:10px;align-self:start;overflow:hidden}
+button{font:inherit;color:inherit;text-align:left;border:0;border-bottom:1px solid #dee8ef;background:#fff;width:100%;padding:11px 15px}
+button:hover{background:#e6eff6}
+button:focus-visible{outline:3px solid #e87b16;outline-offset:-4px}
+button[aria-pressed=true]{background:#173c5b;color:#fff}
+button span{flex:1}
+i{width:19px;height:19px;border:1px solid #0002}
+em{display:flex;overflow:hidden;border-radius:4px}
+article{padding:16px}
+p{margin:.25em 0 .6em}
+small{font-size:14px;color:#44637a}
+details{margin-top:18px;background:#dfeaf3;border-radius:8px;padding:14px 18px}
+summary{display:list-item;font-weight:600}
+pre{overflow:auto;background:#132f48;color:#e6f5ff;padding:14px;border-radius:6px}
+footer{color:#486379;font-size:14px;margin-top:15px;max-width:90ch}
+@media(max-width:850px){section{grid-template-columns:1fr;gap:6px}main{padding:20px 4vw}header{font-size:15px}h1{margin:22px 0}}
+</style>
+<main>
+<header><b>FlowSight</b><span id="size"></span></header>
+<h1>Contornos y relaciones</h1>
+<section>
+<div>
+<figure><img alt="Imagen de referencia"><svg aria-hidden="true"></svg></figure>
+<nav><label><input id="overlay" type="checkbox" checked> Mostrar contornos</label><label><input id="single" type="checkbox"> Aislar selección</label></nav>
+</div>
+<aside><div id="list"></div><article aria-live="polite"></article></aside>
+</section>
+<footer>Los votos indican en cuántos niveles de contraste apareció una región. Una textura también puede formar un contorno. Los tres colores se leen de arriba abajo.</footer>
+<details><summary>Ver las relaciones en texto</summary><pre tabindex="0"></pre></details>
+</main>
+<script>
+const data=__SCENE__, $=s=>document.querySelector(s);
+const {items,width:w,height:h}=data, svg=$('svg'), labels={compact:'Compacto',horizontal:'Horizontal',vertical:'Vertical',diagonal:'Diagonal'};
+$('#size').textContent=w+' × '+h+' px';
+$('img').src='data:image/png;base64,'+data.photo;
+$('pre').textContent=data.text;
+svg.setAttribute('viewBox','0 0 '+w+' '+h);
+let selected=0;
+function update(i){
+ selected=i;
+ svg.style.display=$('#overlay').checked?'block':'none';
+ items.forEach((r,j)=>{
+  const group=svg.children[j];
+  group.classList.toggle('active',i===j);
+  group.style.display=$('#single').checked && j!==i?'none':'';
+  $('#list').children[j].setAttribute('aria-pressed',i===j);
+ });
+ if(!items.length){
+  $('article').textContent='Sin contornos estables a esta escala.';
+  return;
+ }
+ const r=items[i],[x,y,a,b]=r.box;
+ let pair='';
+ if(items.length>1){
+  const center=([x,y,a,b])=>[x+a/2,y+b/2];
+  const [cx,cy]=center(r.box);
+  const distances=items.map((o,j)=>{const [u,v]=center(o.box);return j===i||i>0&&j>i?Infinity:Math.hypot(cx-u,cy-v)});
+  const near=distances.indexOf(Math.min(...distances)), other=items[near].box;
+  const [u,v]=center(other);
+  const gap=Math.hypot(Math.max(0,Math.abs(cx-u)-(a+other[2])/2),Math.max(0,Math.abs(cy-v)-(b+other[3])/2));
+  const direction=cx<u?'a la izquierda':cx>u?'a la derecha':'en la misma columna';
+  const elevation=cy<v?'más arriba':cy>v?'más abajo':'a la misma altura';
+  pair='<p>Su centro está '+direction+' y '+elevation+' que el de R'+(near+1)+'.</p><p>Separación entre cajas de '+gap.toFixed(1).replace('.',',')+' px.</p>';
+ }
+ $('article').innerHTML='<b>R'+(i+1)+' · '+a+' × '+b+' px</b><p>Origen en ('+x+', '+y+')</p>'+pair+'<small>Ocupación del '+r.fill+' %. Coincidencia con el reflejo horizontal del '+r.mirror+' %.</small>';
+}
+items.forEach((r,i)=>{
+ const [x,y,a,b]=r.box, font=Math.max(w,h)/45;
+ const group=document.createElementNS(svg.namespaceURI,'g');
+ group.innerHTML='<polygon points="'+r.outline.map(p=>p.join(',')).join(' ')+'"/><text x="'+(x+a/2)+'" y="'+Math.max(font,y-font*.45)+'" font-size="'+font+'" stroke-width="'+font*.26+'">R'+(i+1)+'</text>';
+ group.onclick=()=>update(i);svg.append(group);
+ const button=document.createElement('button');
+ button.innerHTML='<b>R'+(i+1)+'</b><span>'+labels[r.axis]+'</span><em>'+r.colors.map(c=>'<i title="#'+c+'" style="background:#'+c+'"></i>').join('')+'</em>'+r.support+'/5';
+ button.onclick=()=>update(i);$('#list').append(button);
+});
+$('#overlay').onchange=$('#single').onchange=()=>update(selected);
+update(0);
+</script>
+</html>
