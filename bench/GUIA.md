@@ -817,3 +817,67 @@ El evaluador descarga imágenes públicas en lotes de hasta diez y compara dos s
 | `UNCHANGED` | No perdió aciertos protegidos ni ganó aciertos conjuntos. No exporta. |
 
 La comparación exige IoU de al menos 0,50 para contar una localización. Puede bajar el solapamiento sin cambiar el estado de acierto. La versión de prueba vio el control durante el desarrollo. Usa las cifras del grupo nuevo para evaluar la transferencia. El filtro no garantiza que una foto futura mejore.
+
+## Selector experimental de las diez propuestas
+
+```bash
+python3 -B -m pytest -q tests/test_coverage.py tests/test_selection.py tests/test_visual_memory.py tests/test_attention_pilot.py
+```
+
+**Regla de oro** · Entrena en una copia privada nueva. Mantén la reserva fuera de los ajustes y conserva las dos predicciones de cada foto. El modo habitual `auto` sigue usando el localizador anterior.
+
+La última línea de la prueba local del 20 de diciembre de 2026 fue
+
+```text
+23 passed in 4.82s
+```
+
+### Entrenar
+
+El ejemplo parte del modelo MobileNet instalado y de una copia cerrada de la memoria aprobada en la sección anterior. En esta corrida, `mem` era una copia byte por byte de `rank-1220/approved`. El archivo `plan.json` es idéntico a [coverage_plan.json](coverage_plan.json). Para repetirlo desde cero usa esa ruta del repositorio en ambos comandos y elige directorios de salida nuevos. Los datos son anotaciones y hashes de COCO val2017, con fuentes y licencias individuales. Las fotos se descargan por separado en lotes de diez. La procedencia se describe en [los avisos de terceros](../THIRD_PARTY_NOTICES.md).
+
+```bash
+D="$HOME/.local/share/flowsight/selector-1220"
+python3 -B bench/coverage_train.py --plan "$D/plan.json" --memory "$D/mem" --out "$D/replay"
+```
+
+Última línea obtenida
+
+```text
+2026-12-20T09:08:40+00:00 coverage-1 273 decaf977401787dd478f9484a5c4d98f383087f127a9f8bc8a181288e348d447
+```
+
+Los grupos de este plan son `train` (273 objetos), `dev` (135) y `fresh` (70). El campo histórico `split` de 80 fotos del piloto describe su uso en aquel experimento. Todas esas fotos son de entrenamiento aquí. El modelo aprende una estimación de ocupación en una cuadrícula de 14 × 14 y luego puntúa ventanas con predicciones obtenidas en cinco particiones. Cada foto se puntúa con un modelo de ocupación entrenado sin esa foto. Durante la inferencia el selector recibe activaciones y geometría, sin etiquetas ni cajas de referencia.
+
+### Evaluar
+
+La copia `experiment` de esta ejecución y la reproducción `replay` dieron el mismo SHA-256. Si acabas de ejecutar el entrenamiento, puedes usar `replay` como memoria en el comando siguiente.
+
+```bash
+python3 -B bench/coverage_eval.py --plan "$D/plan.json" --memory "$D/experiment" --out "$D/paired"
+```
+
+Últimas líneas obtenidas
+
+```text
+fresh before {'both': {'name': [58, 70], 'region': [29, 70], 'joint': [27, 70]}, 'attention': {'region': [13, 70], 'any10': [53, 70]}}
+fresh after {'both': {'name': [58, 70], 'region': [30, 70], 'joint': [28, 70]}, 'attention': {'region': [13, 70], 'any10': [55, 70]}}
+{'status': 'APPROVED', 'lost_ids': [], 'new_joint_ids': [64499, 91921, 198641, 491613]}
+```
+
+Dos servidores MCP leen la misma instantánea. El evaluador comprueba que las propuestas a ciegas coincidan con las usadas al recuperar ejemplos. Escribe `control.jsonl`, `fresh.jsonl` y `report.json`. Cada acierto de localización requiere IoU ≥ 0,50.
+
+| Campo o estado | Interpretación |
+|---|---|
+| `any10` | Al menos una de las diez regiones cubre el objeto. |
+| `name` | La primera etiqueta es correcta. |
+| `joint` | La primera etiqueta y su caja son correctas. |
+| `APPROVED` | Hay al menos una ganancia conjunta entre ambos paneles y ninguna pérdida en las tres métricas. La activación sigue siendo manual. |
+| `REJECTED` | Al menos una foto perdió un acierto protegido. Consulta los identificadores en el informe. |
+| `UNCHANGED` | Ninguna pérdida protegida ni ganancia conjunta. |
+
+### Usar desde MCP y evitar confusiones
+
+Para una sesión experimental configura `FLOWSIGHT_VISUAL_DIR` en el proceso del servidor con la ruta absoluta de la copia entrenada y llama a `visual_recall` con `locator="coverage"`. Con `propose_only=true` se reciben las regiones sin hipótesis de clase. El campo `coverage.changed` indica si sustituyó una región. Se conservan las ocho primeras y se puede cambiar una de las dos últimas. Si la más débil ocupa menos del 8 % del fotograma o la ventaja de puntuación no supera 0,10, conserva las diez. No se consultan referencias durante esta decisión.
+
+Una corrección, rechazo o retirada que modifique la memoria invalida el ajuste de cobertura. Si falta el ajuste, el modo experimental devuelve un error. Usa `locator="learned"` para comparar con el control. Evita usar las 70 fotos de esta reserva para medir una versión que ya se haya ajustado con estos resultados. La reserva no incluye hidrantes y un acierto conjunto adicional no demuestra una mejora general.
