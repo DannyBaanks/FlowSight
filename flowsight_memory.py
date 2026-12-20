@@ -21,6 +21,7 @@ from PIL import Image
 import flowsight_attention as attention
 import flowsight_coverage as coverage
 import flowsight_decision as decision
+import flowsight_multiscale as multiscale
 import flowsight_pixels as px
 import flowsight_relations as rel
 import flowsight_selection as selection
@@ -140,10 +141,10 @@ def attention_input(im):
 
 
 def _fit(db, locator):
-    if locator not in ("auto", "learned", "coverage"):
+    if locator not in ("auto", "learned", "coverage", "multiscale"):
         return None
     fit = attention.fitted(db)
-    if locator == "coverage" and fit is not None:
+    if locator in ("coverage", "multiscale") and fit is not None:
         return (*fit, coverage.fitted(db))
     return fit
 
@@ -169,8 +170,8 @@ def _locate(im, locator, fit):
                     for x in offsets
                 )
         return windows, {"locator": "grid"}, None
-    if locator not in ("auto", "baseline", "learned", "coverage"):
-        raise ValueError("locator must be auto, baseline, grid, learned or coverage")
+    if locator not in ("auto", "baseline", "learned", "coverage", "multiscale"):
+        raise ValueError("locator must be auto, baseline, grid, learned, coverage or multiscale")
     if locator != "baseline":
         # Only use the aggregate fit here, never saved labels or coordinates.
         if fit is not None:
@@ -179,15 +180,19 @@ def _locate(im, locator, fit):
             matrix = attention.describe(im, np.linalg.norm(spatial, axis=0))
             regions = attention.rank(im.size, matrix, weights)
             used = {"locator": attention.VERSION, "training_images": count}
-            if locator == "coverage":
+            if locator in ("coverage", "multiscale"):
                 refined = coverage.refine(regions, im.size, spatial, fit[2])
                 used["coverage"] = {
                     "version": coverage.VERSION,
                     "changed": refined != regions,
                 }
                 regions = refined
+                if locator == "multiscale":
+                    regions, used["multiscale"] = multiscale.refine(
+                        im, regions, spatial, fit[2][0], features
+                    )
             return regions, used, spatial
-        if locator in ("learned", "coverage"):
+        if locator in ("learned", "coverage", "multiscale"):
             raise ValueError(
                 f"need {attention.MIN_IMAGES} distinct confirmed object photos"
             )
@@ -196,7 +201,7 @@ def _locate(im, locator, fit):
 
 def locate(im, locator):
     with database() as db:
-        if db is not None and locator == "coverage":
+        if db is not None and locator in ("coverage", "multiscale"):
             db.execute("BEGIN")
         fit = _fit(db, locator)
     return _locate(im, locator, fit)[:2]

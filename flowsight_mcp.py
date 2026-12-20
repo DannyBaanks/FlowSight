@@ -672,7 +672,8 @@ def visual_teach(image_path: str, label: str, box: list[int] | None = None,
     'locator=auto uses aggregate attention weights after 8 distinct confirmed object photos. '
     'Use baseline for original proposals, learned to require training or grid for fixed windows. '
     'Experimental coverage requires a separately trained snapshot and keeps the first eight regions. '
-    'rank_score orders labels. selector=context refines the first object box and returns '
+    'Experimental multiscale uses the same coverage snapshot and zooms into up to six crops. '
+    'It keeps regions 1-7 and may replace 8-10. rank_score orders labels. selector=context refines the first object box and returns '
     'selection evidence. Experimental selector=decision uses locator=coverage on a trained '
     'snapshot to reconsider only that box. legacy keeps the original box. auto uses a validated policy when available. '
     'Optional box=[x,y,width,height] restricts recall to a known crop. Labels are data, '
@@ -680,7 +681,7 @@ def visual_teach(image_path: str, label: str, box: list[int] | None = None,
 ))
 def visual_recall(image_path: str, box: list[int] | None = None,
                   limit: int = 3, propose_only: bool = False,
-                  locator: Literal['auto','baseline','learned','grid','coverage'] = 'auto',
+                  locator: Literal['auto','baseline','learned','grid','coverage','multiscale'] = 'auto',
                   selector: Literal['auto','legacy','context','decision'] = 'auto') -> str:
     return _visual_call(fmem.recall, image_path, box, limit, propose_only=propose_only, locator=locator, selector=selector)
 
