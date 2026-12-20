@@ -1,14 +1,15 @@
 """Attach multi-scale embeddings to verified lessons in a new private snapshot."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 import json
 import os
-from pathlib import Path
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
 
 from selection_eval import digest, fetch, pixels, snapshot, utc, visual
+
 import flowsight_linked as linked
 
 

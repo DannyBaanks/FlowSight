@@ -6,7 +6,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
-VERSION = "linked-1"
+VERSION = "linked-1"  # storage format
+POLICY = "linked-2"
 WIDTH = 1280
 VIEWS = {
     "scene": WIDTH,
@@ -188,7 +189,7 @@ def rerank(
 ):
     """Only reconsider eligible crops. Keep the negative gate and original evidence."""
     indices, views = linked
-    trace = {"version": VERSION, "examples": len(indices), "changed": False}
+    trace = {"version": POLICY, "examples": len(indices), "changed": False}
 
     def keep(reason):
         return hits, trace | {"reason": reason}
@@ -261,6 +262,10 @@ def rerank(
         return keep("weak_agreement")
     if name == hits[0]["label"] and hit["box"] == hits[0]["box"]:
         return keep("confirmed")
+    # A close-up can identify a distinctive part without covering the object.
+    # Keep an already named object if the new crop weakens its appearance match.
+    if name == hits[0]["label"] and hit["similarity"] < hits[0]["similarity"] - 0.02:
+        return keep("weaker_same_class_crop")
     # This is a separate reranking stage. Preserve first-stage rank and cosine
     # for audit rather than passing the pair fit off as a probability.
     winner = hit | {

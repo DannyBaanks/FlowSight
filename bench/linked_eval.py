@@ -25,7 +25,7 @@ from selection_eval import (
     visual,
 )
 
-from flowsight_linked import VERSION
+from flowsight_linked import POLICY
 
 
 def check(old, new):
@@ -33,7 +33,7 @@ def check(old, new):
         if old.get(key) != new.get(key):
             raise ValueError("proposal or first-stage drift")
     trace = new["linked"]
-    if trace["version"] != VERSION:
+    if trace["version"] != POLICY:
         raise ValueError("unexpected linked version")
     if trace["changed"]:
         first = new["hits"][0]
@@ -98,6 +98,11 @@ async def run(memory, out):
     groups = panels()
     # Unfamiliar classes from the localization test lack semantic lessons.
     groups.pop("reserve")
+    # Historical controls that did not inform the same-class crop guard.
+    previous = json.loads(
+        Path(__file__).with_name("decision_guard_plan.json").read_bytes()
+    )
+    groups["additional"] = previous["control"]
     base, known = snapshot(memory)
     with closing(
         sqlite3.connect(
@@ -118,7 +123,7 @@ async def run(memory, out):
         known.update(receipt["decoded"])
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     report = {
-        "version": VERSION,
+        "version": POLICY,
         "started": utc(),
         "python": sys.version,
         "command": sys.argv,

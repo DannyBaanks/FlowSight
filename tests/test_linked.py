@@ -128,3 +128,69 @@ def test_bad_blobs_are_rejected_and_do_not_break_default(photos):
         with pytest.raises(ValueError, match="invalid linked"):
             v.recall(photos[1], BOX, selector="linked")
         assert v.recall(photos[0], BOX)["hits"][0]["same_image"]
+
+
+def test_preserve_stronger_box_of_same_class(photos):
+    for i in range(4):
+        v.learn(
+            photos[i],
+            ("ave" if i % 2 == 0 else "auto"),
+            BOX,
+            confirmed=True,
+            link_scales=True,
+        )
+    with v.database() as db:
+        rows = list(db.execute("SELECT * FROM lessons ORDER BY id"))
+        views = links.read(db, rows)
+    _, im = v.load(photos[4], None)
+    memory = np.stack([np.frombuffer(r["vector"], "<f4") for r in rows])
+    old = [{"label": "ave", "scene": False, "box": [2, 2, 50, 50], "similarity": 0.8}]
+    hit = {"label": "ave", "box": BOX, "similarity": 0.7, "rank_score": 0.7}
+    args = (
+        im,
+        [BOX],
+        rows,
+        memory,
+        v.encode(im, [BOX]),
+        views,
+        {"ave": ([0, 2], {0: hit})},
+        old,
+        maps,
+    )
+    kept, trace = links.rerank(*args, provided=True)
+    assert kept == old and trace["reason"] == "weaker_same_class_crop"
+    hit["similarity"] = 0.79
+    changed, trace = links.rerank(*args, provided=True)
+    assert trace["changed"] and changed[0]["box"] == BOX
+
+
+def test_unseen_query_cannot_restore_a_rejected_label(photos, tmp_path):
+    for i in range(4):
+        v.learn(
+            photos[i],
+            ("ave" if i % 2 == 0 else "auto"),
+            BOX,
+            confirmed=True,
+            link_scales=True,
+        )
+    other = tmp_path / "negative.png"
+    with Image.open(photos[4]) as im:
+        im.putpixel((0, 0), (31, 12, 14))
+        im.save(other)
+    v.learn(str(other), "ave", BOX, confirmed=True, positive=False)
+    result = v.recall(photos[4], BOX, selector="linked")
+    assert result["linked"]["reason"] != "same_image"
+    assert all(hit["label"] != "ave" for hit in result["hits"])
+
+
+def test_folds_keep_sources_disjoint():
+    from linked_folds import folds
+
+    labels = np.array(["a", "b"] * 10)
+    photos = np.arange(20)
+    groups = folds(labels, photos)
+    for fold in range(5):
+        assert list(labels[groups == fold]) == ["a", "b", "a", "b"]
+    photos[1] = photos[0]
+    with pytest.raises(ValueError, match="distinct photos"):
+        folds(labels, photos)

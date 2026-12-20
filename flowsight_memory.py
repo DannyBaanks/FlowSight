@@ -593,7 +593,7 @@ def recall(
     if selector == "linked":
         if any(r["sha"] == sha for r in rows):
             result["linked"] = {
-                "version": linked.VERSION,
+                "version": linked.POLICY,
                 "changed": False,
                 "reason": "same_image",
             }
