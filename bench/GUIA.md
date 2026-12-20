@@ -762,3 +762,58 @@ Running as unit: flowsight-report-20261220a.service; invocation ID: eac611d638d3
 ```
 
 Las dos bases SQLite quedan en `~/.local/share/flowsight/hour-20261220a/`. La carpeta `frozen` contiene las 40 lecciones iniciales y `learner` incorpora las nuevas. Para consultar la segunda desde un MCP independiente usa esa carpeta como `FLOWSIGHT_VISUAL_DIR`. La memoria diaria permanece separada. No se ajustan los pesos de los modelos.
+
+## Selección de regiones y consolidación
+
+```bash
+FLOWSIGHT_VISUAL_DIR="$HOME/.local/share/flowsight/rank-1220/approved" python3 -B flowsight_mcp.py
+```
+
+**Regla de oro.** Evalúa una copia privada y conserva intacta la referencia. Para usar la selección automática apunta el cliente MCP a la carpeta aprobada. El servidor espera solicitudes por stdio. El arranque por sí solo no imprime un informe.
+
+En `visual_recall` puedes probar `selector="context"` sin cambiar la memoria. Usa `selector="legacy"` para comparar. Con `selector="auto"` se requiere la aprobación guardada en esa copia. Si la memoria cambia al enseñar, rechazar o retirar una lección, pierde la aprobación y vuelve al método anterior hasta validar otra copia. La memoria de uso diario sigue en su directorio habitual.
+
+La segunda etapa conserva la lista original de etiquetas y las propuestas ciegas. Solo revisa la ubicación del primer objeto con atención aprendida. Las escenas, las consultas a un recorte dado, las imágenes ya corregidas y `propose_only=true` quedan fuera de este ajuste. El modo `grid` sigue disponible como control.
+
+- `rank_score` ordena las etiquetas. `similarity` corresponde al ejemplo de la caja devuelta.
+- `selection.previous` y `selection.challenger` muestran la caja anterior y la que recibió la mejor puntuación en la segunda etapa. `changed` indica si cambió. La comparación considera semejanza con varios ejemplos, proporciones, solapamiento con otras propuestas, competencia con otras etiquetas, activación espacial y contraejemplos.
+- Para cambiar de caja, la ventaja total debe superar 0,05 y la ventaja visual, descontando penalizaciones por falsos positivos, debe superar 0,01. Estos umbrales son experimentales. Una puntuación no equivale a una probabilidad.
+
+### Preparar los dos grupos
+
+Usa Linux y Python 3.12 con las dependencias del piloto, el extractor local, los archivos de anotaciones y una hora finalizada. Los siguientes comandos parten de la raíz del clon. Cambia los identificadores y las salidas para una nueva ejecución. Cada ruta de salida tiene que ser nueva.
+
+```bash
+python3 -B bench/selection_plan.py --hour reports/pixels-local/hour-20261220a --out reports/pixels-local/rank-1220/replay
+```
+
+```text
+guard 30 0b0987afcd22c34088f7cc92c7830106f26c5ae44bc263f544f7591143cc059f
+fresh 92 55f845b651a9fbaa73f303968964604318783e489df16a9be3c9bb8cb566f584
+```
+
+El control reúne las diez fotos de seguimiento y las veinte de la evaluación anterior. El grupo nuevo toma hasta diez fotos por categoría del resto de la misma revisión de COCO. Excluye los identificadores y hashes descargados por el piloto y la hora, incluido el lote incompleto. Repetir este plan con la misma hora reproduce la muestra. Una vez inspeccionada, úsala como control histórico en futuros ajustes.
+
+### Comparar y exportar
+
+```bash
+priv="$HOME/.local/share/flowsight/rank-1220"
+out=reports/pixels-local/rank-1220
+taskset -c 3-6 python3 -B bench/selection_eval.py --memory "$priv/source" --control "$out/guard.json" --fresh "$out/fresh.json" --out "$out/run3" --promote-to "$priv/approved"
+```
+
+En esta ejecución `source` era una copia privada de la carpeta `learner` de la hora. Puedes pasar la ruta del propio `learner` a `--memory` si está cerrado. Los archivos de `replay` generados arriba son idénticos a `guard.json` y `fresh.json` del ejemplo. Sustituye sus rutas por `"$out/replay/guard.json"` y `"$out/replay/fresh.json"` al reproducirlo. Ajusta la afinidad de CPU según tu equipo. La última línea obtenida fue
+
+```json
+{"status": "APPROVED", "lost_ids": [], "new_joint_ids": [190676, 219283, 376284, 427055, 428867, 435205, 475223, 516316, 569030]}
+```
+
+El evaluador descarga imágenes públicas en lotes de hasta diez y compara dos servidores MCP locales sobre los mismos bytes. Comprueba los hashes, impide repetir imágenes decodificadas y excluye fotos de ambas memorias. Conserva las anotaciones y las dos respuestas en JSONL. Las fotografías se procesan en memoria. Para probar un lote de nuevas lecciones, añade `--reference` con la carpeta de la versión anterior y pasa la memoria candidata a `--memory`. Sin `--promote-to` solo mide.
+
+| Estado | Interpretación |
+|---|---|
+| `APPROVED` | Ganó al menos un acierto conjunto y conservó los aciertos protegidos en ambos grupos. Exporta una copia nueva si se pidió. |
+| `REJECTED` | Perdió al menos un nombre, un acierto conjunto o una localización entre las diez propuestas. Revisa los identificadores en `report.json`. |
+| `UNCHANGED` | No perdió aciertos protegidos ni ganó aciertos conjuntos. No exporta. |
+
+La comparación exige IoU de al menos 0,50 para contar una localización. Puede bajar el solapamiento sin cambiar el estado de acierto. La versión de prueba vio el control durante el desarrollo. Usa las cifras del grupo nuevo para evaluar la transferencia. El filtro no garantiza que una foto futura mejore.
