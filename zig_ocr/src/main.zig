@@ -1830,6 +1830,7 @@ fn bandWorkerRun(ctx: *BandWorkerCtx) void {
             const ref_h: f32 = @max(6.0, ref_bot - ref_top);
             const med_w: f32 = @floatFromInt(tmp_u32.items[tmp_u32.items.len / 2]);
             const p25_w: f32 = @floatFromInt(tmp_u32.items[tmp_u32.items.len / 4]);
+            const max_w: f32 = @floatFromInt(tmp_u32.items[tmp_u32.items.len - 1]);
             const is_monospace_like = (tmp_u32.items.len >= 6 and p25_w >= med_w * 0.78);
             // ref_h spans ascender to ~baseline; at 13px (ref_h ~12) 0.36 put the threshold at 4.3px
             // and dropped real 4px word spaces (SettingsWindow, vectorand). 0.31 breaks mono 16px.
@@ -1863,7 +1864,10 @@ fn bandWorkerRun(ctx: *BandWorkerCtx) void {
                     fixed_pitch = at_pitch * 10 >= tmp_u32.items.len * 7;
                     // For large cells, ink centres can shift more than 1.5px
                     // from the grid (e.g. an asymmetric 'r' beside an 'e').
-                    if (is_monospace_like and p50 >= 18 and aligned * 10 >= tmp_u32.items.len * 7) {
+                    // A fused pair or a very wide glyph makes the grid unreliable.
+                    if (is_monospace_like and max_w <= med_w * 1.5 and
+                        p50 >= 18 and aligned * 10 >= tmp_u32.items.len * 7)
+                    {
                         pitch = @as(f32, @floatFromInt(p50)) * 0.5;
                     }
                 }

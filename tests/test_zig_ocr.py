@@ -19,6 +19,15 @@ def _has_zig_ocr() -> bool:
 
 
 @pytest.mark.skipif(not _has_zig_ocr(), reason="requires Zig OCR")
+def test_proportional_spacing_between_narrow_letters():
+    font_path = os.path.join(os.path.dirname(__file__), "..", "zig_ocr", "fonts", "NotoSans-Regular.ttf")
+    im = Image.new("RGB", (260, 68), "#292628")
+    ImageDraw.Draw(im).text((35, 10), "for review", fill="#e6e8e8", font=ImageFont.truetype(font_path, 15))
+    result = flowsight_ocr.run_ocr(np.asarray(im), 0, 0, "proportional", backend="zig")
+    assert [item["text"] for item in result["items"]] == ["for review"]
+
+
+@pytest.mark.skipif(not _has_zig_ocr(), reason="requires Zig OCR")
 @pytest.mark.parametrize("font_name", ["DejaVuSansMono", "LiberationMono-Regular", "NotoSansMono-Regular"])
 @pytest.mark.parametrize("size", [16, 20, 22])
 def test_code_spacing_and_horizontal_strokes(font_name, size):
