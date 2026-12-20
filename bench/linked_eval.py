@@ -26,7 +26,7 @@ from selection_eval import (
 )
 
 from flowsight_linked import POLICY
-from flowsight_parts import VERSION as PARTS
+from flowsight_parts import POLICY as PARTS
 
 
 def check(old, new):

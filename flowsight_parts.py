@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
-VERSION = "parts-1"
+VERSION = "parts-1"  # stored maps
+POLICY = "parts-2"
 SIDE = 7
 COUNT = SIDE**2
 WIDTH = 1280
@@ -253,6 +254,12 @@ def decide(previous, linked, proposal, incumbent):
             and incumbent
             and incumbent["label"] == previous["label"]
             and incumbent["margin"] > 0.015
+            # Both crops can support their own class. Do not overrule
+            # stronger evidence merely because the other crop was first.
+            and (
+                proposal["label"] != linked["label"]
+                or incumbent["margin"] > proposal["margin"]
+            )
         ):
             return "protect_object"
         if proposal["label"] != linked["label"] and proposal["margin"] > 0.02:
@@ -274,7 +281,7 @@ def decide(previous, linked, proposal, incumbent):
 
 def review(im, records, extract, context, ranked, linked, regions, alternatives):
     """Compare at most two crops. Never promote an ineligible label or invent a box."""
-    trace = {"version": VERSION, "changed": False}
+    trace = {"version": POLICY, "changed": False}
     if not context or "neighbors" not in linked:
         return ranked, trace | {"reason": "no_candidate"}
     model = fit(records)

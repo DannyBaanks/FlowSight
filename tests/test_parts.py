@@ -145,3 +145,16 @@ def test_reviewer_can_only_check_existing_choice():
     assert (
         parts.decide(previous, weak, candidate | {"coherence": 0.01}, None) == "abstain"
     )
+
+
+def test_stronger_new_crop_is_not_overruled_by_weaker_incumbent():
+    previous = {"label": "cat"}
+    linked = {"label": "clock", "changed": True}
+    proposal = {"label": "clock", "margin": 0.12}
+    for margin in (0.02, 0.08, 0.12):
+        incumbent = {"label": "cat", "margin": margin}
+        assert parts.decide(previous, linked, proposal, incumbent) == "abstain"
+    assert (
+        parts.decide(previous, linked, proposal, {"label": "cat", "margin": 0.18})
+        == "protect_object"
+    )

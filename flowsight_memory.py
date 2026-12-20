@@ -642,7 +642,7 @@ def recall(
             result["hits"] = ranked[:limit]
         if selector == "parts" and "parts" not in result:
             result["parts"] = {
-                "version": parts.VERSION,
+                "version": parts.POLICY,
                 "reason": "same_image",
                 "changed": False,
             }

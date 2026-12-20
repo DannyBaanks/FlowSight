@@ -148,7 +148,7 @@ def occlusion(model, im, box):
     return results
 
 
-async def run(memory, out, source):
+async def run(memory, out, source, exclude=None):
     import pyarrow.parquet as pq
 
     os.umask(0o077)
@@ -181,6 +181,15 @@ async def run(memory, out, source):
     )
     excluded = {r["id"] for r in val["images"]}
     del val
+    previous = None
+    if exclude is not None:
+        raw = exclude.read_bytes()
+        previous = digest(raw)
+        prior = [json.loads(line) for line in raw.splitlines()]
+        if not prior:
+            raise ValueError("empty prior results")
+        excluded.update(r["photo"]["id"] for r in prior)
+        known.update(r["decoded"] for r in prior)
     if out.exists():
         raise FileExistsError(out)
     with verified(source) as fp:
@@ -204,7 +213,8 @@ async def run(memory, out, source):
             "source": URL,
             "sha256": SHA,
             "memory": base,
-            "version": parts.VERSION,
+            "version": parts.POLICY,
+            "excluded_sha256": previous,
         }
         async with client(memory) as a, client(memory) as b, client(memory) as c:
             with (out / "fresh.jsonl").open("x") as log:
@@ -275,5 +285,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "--source", type=Path, help="optional local copy of the pinned Parquet shard"
     )
+    parser.add_argument(
+        "--exclude",
+        type=Path,
+        help="previous fresh.jsonl to exclude by ID and decoded hash",
+    )
     args = parser.parse_args()
-    asyncio.run(run(args.memory, args.out, args.source))
+    asyncio.run(run(args.memory, args.out, args.source, args.exclude))
