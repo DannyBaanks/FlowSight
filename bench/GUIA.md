@@ -1112,3 +1112,158 @@ El ensayo compara `selector="context"` y `selector="linked"` sobre las mismas di
 | 148 controles adicionales | 62 | 61 |
 
 **Trampas** · Una escena parecida puede respaldar una etiqueta equivocada. El sistema perdió el ave 508602 y el reloj 60363. Mantén el selector experimental separado de la memoria diaria. Si un agente usa otra instalación de FlowSight, comprueba que el esquema MCP incluya `link_scales` y `selector="linked"`. En diferentes procesos las huellas de los vectores pueden variar por redondeos numéricos. Para reproducir las pruebas comprueba la identidad de las fotos y compara las predicciones.
+
+## Relacionar partes del objeto y separar el fondo
+
+```bash
+python3 -B -m pytest -q tests/test_parts_reserve.py tests/test_parts.py tests/test_linked.py tests/test_multiscale.py tests/test_visual_memory.py
+```
+
+**Regla de oro** · Enseña solo el área de una instancia confirmada. No rellenes una máscara adivinando qué hay detrás de una rama. En la evaluación ciega entrega únicamente la foto completa.
+
+Salida local del 20 de diciembre de 2026
+
+```text
+35 passed in 2.60s
+```
+
+Los ejemplos MCP y los 357 controles corresponden a Parts-1. Desde `a986f45`, el selector informa `parts-2` y lee los mismos mapas `parts-1`. La política nueva se evaluó por separado.
+
+### Enseñar un objeto por MCP
+
+En `visual_teach`, la opción `part_mask` activa también `link_scales`. Usa 49 enteros de 0 a 100 en orden de lectura. Imagina la caja dividida en siete filas y siete columnas. Cada número indica qué porcentaje de la celda cubre el objeto visible. Una celda debe tener al menos un 50 % de ocupación. Si solo conoces la caja, omite la máscara y usa la enseñanza anterior.
+
+Ejemplo verificado de la primera lección en una copia vacía. La ruta corresponde al conjunto de prueba local.
+
+```json
+{
+  "image_path": "reports/pixels-local/birds/000000561009.jpg",
+  "label": "ave",
+  "box": [241, 154, 159, 269],
+  "source": "coco val2017 561009",
+  "confirmed": true,
+  "part_mask": [
+     0,   0,  34,  84,  81,  27,  0,
+     0,  47,  97, 100, 100,  99, 44,
+    41, 100, 100, 100, 100, 100, 84,
+    72, 100, 100, 100, 100, 100, 94,
+    92, 100, 100, 100, 100, 100, 69,
+    82, 100, 100, 100, 100, 100, 27,
+    65,  95,  96,  98, 100,  84,  0
+  ]
+}
+```
+
+Cada corrección conserva el mapa de activaciones cuantizado, los porcentajes y el ID de la lección. El formato se identifica como `parts-1`. Repetir una lección con una máscara actualiza su mapa. Al retirar esa lección, `visual_forget` retira también sus vistas y su mapa. Para la prueba por MCP utilicé tres aves y tres gatos en una memoria privada. La última línea muestra la respuesta para una imagen ya corregida.
+
+```text
+561009 1 ave max_abs 0.0
+501523 2 gato max_abs 0.0
+126107 3 ave max_abs 0.0
+309452 4 ave max_abs 0.0
+286708 5 gato max_abs 0.0
+277584 6 gato max_abs 0.0
+{'version': 'parts-1', 'reason': 'same_image', 'changed': False}
+```
+
+### Consultar una fotografía diferente
+
+En `visual_recall`, usa `selector="parts"`. Puedes pasar una caja concreta o usar `locator="multiscale"` sobre la foto entera si tienes Coverage-1 vigente. El modo `propose_only=true` mantiene la búsqueda ciega. Las propuestas nunca reciben la máscara de la respuesta. El selector compara las hipótesis de Linked-2 y contexto, y respeta los filtros de ejemplos negativos.
+
+El mapa de consulta se compara con hasta nueve zonas relativas de una plantilla 3 × 3. Se usan como máximo 256 fotos distintas con máscara, de las más recientes a las más antiguas. Se necesitan tres fotos por clase y dos clases para contrastar. Los enlaces aprenden frecuencia de coincidencia, desplazamiento y variación. Se admite reflexión horizontal y pueden quedar zonas sin pareja. Las zonas describen patrones locales de MobileNet. Para afirmar que una zona corresponde a una parte anatómica se necesitarían anotaciones específicas.
+
+| Campo de `parts` | Interpretación |
+|---|---|
+| `proposal` y `incumbent` | Evidencia para el recorte candidato y para el anterior si existe. |
+| `nodes` | Cada fila contiene la zona de plantilla de 0 a 8, celda de consulta de 0 a 48 y afinidad. Ambos índices empiezan arriba a la izquierda. |
+| `edges` | Zona inicial, zona final, frecuencia de aparición conjunta y acuerdo del desplazamiento. |
+| `missing` | Zonas sin pareja. Pueden faltar por oclusión, baja resolución o un error. |
+| `foreground` | Valores positivos favorecen objeto y negativos favorecen fondo. Son puntuaciones relativas. |
+| `no_candidate`, `need_examples`, `same_image`, `abstain` | Se conserva el resultado de Linked-2. |
+| `protect_object` o `contradiction` | Se recupera la hipótesis anterior a Linked-2. Revisar ambas cajas. |
+| `corroborated` | El grafo respalda una propuesta débil de Linked-2. Revisar la identificación antes de enseñarla. |
+
+### Reconstruir y evaluar
+
+Desde la raíz del repositorio se necesita la instantánea de Linked-2, MobileNet y el archivo verificado `reports/pixels-local/birds/annotations.json`. Usa para `T` un directorio privado nuevo fuera de Git. Los comandos no sustituyen una corrida anterior.
+
+```bash
+R="$HOME/.local/share/flowsight/linked-1220"
+T="$HOME/.local/share/flowsight/parts-1220"  # Ruta histórica. Elige una nueva para repetir.
+python3 -B bench/parts_train.py --memory "$R/experiment" --out "$T/experiment"
+```
+
+Últimas líneas de la reconstrucción local
+
+```text
+2026-12-20T17:09:37+00:00 273 225
+2026-12-20T17:09:38+00:00 parts-1 225 4244ebad5ae1424cc6eedc6a85c01e6212789fe0e2abb65484804e8607fd4ad2
+```
+
+Prueba por cinco particiones de recortes confirmados. En `missing` se quitan tres columnas después de calcular las activaciones. En `shuffled` se altera la posición de las celdas. Se compara la apariencia de los nodos con el resultado que incorpora sus enlaces.
+
+```bash
+python3 -B bench/parts_folds.py --memory "$T/experiment" --out "$T/folds.json"
+```
+
+```text
+225 {'intact': {'appearance': 214, 'prediction': 213, 'coherence': 0.19781}, 'missing': {'appearance': 215, 'prediction': 212, 'coherence': 0.19326}, 'shuffled': {'appearance': 214, 'prediction': 213, 'coherence': 0.07646}, 'foreground': [4611, 6136], 'background': [3155, 4889]}
+e0c01e286181fdbcd4bd2c035b09ed0eba055cca5bcafd4c25e10dc97c29aeec
+```
+
+Comparación por MCP sobre los 357 controles reutilizados
+
+```bash
+python3 -B bench/linked_eval.py --parts --memory "$T/experiment" --out "$T/paired"
+```
+
+Última línea del informe
+
+```text
+REJECTED [94157, 395801, 425925]
+```
+
+`REJECTED` indica pérdida de un acierto de nombre o conjunto. `EXPERIMENTAL` indica que no hubo pérdidas protegidas en ese panel. Ninguna de las dos respuestas cambia el modo habitual. Linked-2 y Parts-1 terminaron con 120 aciertos conjuntos cada uno. Se recuperaron el ave 508602 y el reloj 60363. Se perdieron los relojes 94157 y 395801, además del nombre correcto en 425925. Consulta `paired/report.json` y las trazas por foto antes de decidir.
+
+### Evaluar en fotos nuevas y tapar parte del objeto
+
+Usamos dos paneles de COCO train2017 solo para evaluar. Cada panel incluye 100 fotos de ocho categorías, con 12 o 13 fotos por categoría. El plan se guarda antes de predecir. Se excluyen los identificadores de val2017 y se verifican las huellas de los píxeles frente a las lecciones y al ajuste de atención. La segunda corrida excluye también la primera por ID y huella. El preentrenamiento de MobileNet queda fuera de esta comprobación.
+
+Se necesita PyArrow para leer el fragmento Parquet. Se probó con PyArrow 26.0.1 en una carpeta privada. En las corridas originales, `$T/path.txt` apuntaba a una copia temporal en RAM, verificada por SHA-256. Para repetir en Linux, omite `--source` y su argumento para descargar el fragmento de unos 485 MB o usa una copia local del mismo archivo. Todas las salidas requieren directorios nuevos.
+
+Primera reserva con `c761165` y política Parts-1
+
+```bash
+export PYTHONPATH="$T/lib:$PYTHONPATH"
+python3 -B bench/parts_reserve.py --memory "$T/experiment" --source "$(cat "$T/path.txt")" --out "$T/reserve"
+```
+
+```text
+context {'both': {'name': [57, 100], 'region': [25, 100], 'joint': [23, 100]}, 'attention': {'region': [14, 100], 'any10': [49, 100]}}
+linked {'both': {'name': [60, 100], 'region': [26, 100], 'joint': [24, 100]}, 'attention': {'region': [14, 100], 'any10': [49, 100]}}
+parts {'both': {'name': [59, 100], 'region': [25, 100], 'joint': [23, 100]}, 'attention': {'region': [14, 100], 'any10': [49, 100]}}
+{'intact_graph': 89, 'intact_appearance': 89, 'covered_graph': 83, 'covered_appearance': 83}
+```
+
+En COCO 384, Parts-1 sustituyó un reloj correcto por un gato. Ahora, si ambos recortes respaldan sus respectivas etiquetas, la hipótesis previa debe superar el margen de la propuesta de Linked-2 para desplazarla. Se comprobó la reparación por MCP en esa misma fotografía. Desde ese momento, la primera reserva cuenta como desarrollo.
+
+```text
+384 parts-2 abstain reloj [206, 276, 29, 30]
+```
+
+Segunda reserva con `a986f45` y política Parts-2
+
+```bash
+python3 -B bench/parts_reserve.py --memory "$T/experiment" --source "$(cat "$T/path.txt")" --exclude "$T/reserve/fresh.jsonl" --out "$T/reserve2"
+```
+
+```text
+context {'both': {'name': [76, 100], 'region': [43, 100], 'joint': [41, 100]}, 'attention': {'region': [20, 100], 'any10': [73, 100]}}
+linked {'both': {'name': [77, 100], 'region': [41, 100], 'joint': [39, 100]}, 'attention': {'region': [20, 100], 'any10': [73, 100]}}
+parts {'both': {'name': [78, 100], 'region': [42, 100], 'joint': [40, 100]}, 'attention': {'region': [20, 100], 'any10': [73, 100]}}
+{'intact_graph': 92, 'intact_appearance': 91, 'covered_graph': 89, 'covered_appearance': 89}
+```
+
+**Cómo leerlo** · En la foto completa, `joint` exige etiqueta correcta y una caja con IoU de al menos 0.50. La columna `any10` comprueba si alguna de las diez propuestas alcanzó esa superposición antes de elegir. En la segunda reserva, 27 fotos carecían de una caja válida entre las diez. En otras 33 existía una caja válida y Parts-2 falló al elegir o identificar. Recuperó el reloj 3314. El ave 9695 siguió mal identificada.
+
+Por separado, se entregó el recorte anotado y se cubrió su tercio izquierdo con gris antes de extraer las activaciones. Los aciertos con y sin enlaces empataron bajo esta oclusión en ambos paneles. Un solo acierto adicional frente a Linked-2 en la segunda reserva no demuestra una mejora general. Mantén `selector="parts"` como experimento. Guarda `plan.json`, `fresh.jsonl` y `report.json` de cada corrida. Excluye ambos paneles en experimentos futuros mediante un archivo combinado de sus filas JSONL.
