@@ -73,7 +73,12 @@ const OcrLine = struct {
     y1: u32,
     mean_conf: f32,
     min_conf: f32,
+    periodic_strokes: bool,
     text: []u8,
+
+    fn observed(self: OcrLine, threshold: f32) bool {
+        return !self.periodic_strokes and self.mean_conf >= threshold;
+    }
 };
 
 fn readU16Le(bytes: []const u8, offset: usize) u16 {
@@ -1677,6 +1682,26 @@ const BandWorkerCtx = struct {
     next_task: std.atomic.Value(usize),
 };
 
+// Rows of placeholder strokes can score like letters. Require a repeated
+// geometric pattern, not a particular recognized string or vocabulary.
+fn periodicStrokes(comps: []const Comp) bool {
+    if (comps.len < 18) return false;
+    var stems: usize = 0;
+    for (comps) |c| {
+        if (c.height() >= 4 * c.width() and c.area == c.width() * c.height()) stems += 1;
+    }
+    if (stems * 3 < comps.len * 2) return false;
+    for (1..@min(12, comps.len / 3) + 1) |period| {
+        const dx = comps[period].x0 - comps[0].x0;
+        for (comps[period..], 0..) |c, i| {
+            const prev = comps[i];
+            if (c.x0 != prev.x0 + dx or c.x1 != prev.x1 + dx or
+                c.y0 != prev.y0 or c.y1 != prev.y1 or c.area != prev.area) break;
+        } else return true;
+    }
+    return false;
+}
+
 fn bandWorkerRun(ctx: *BandWorkerCtx) void {
     const gpa = ctx.gpa;
     var band_comps = std.ArrayList(Comp).initCapacity(gpa, 128) catch return;
@@ -1990,6 +2015,7 @@ fn bandWorkerRun(ctx: *BandWorkerCtx) void {
                 .y1 = py1,
                 .mean_conf = mean_score * 100.0,
                 .min_conf = min_score * 100.0,
+                .periodic_strokes = periodicStrokes(slice),
                 .text = owned,
             }) catch return;
         }
@@ -2258,7 +2284,9 @@ fn writeOcrJson(
     total_ms: f64,
     ocr_ms: f64,
 ) !void {
-    const status = if (lines.len == 0) "OCR_EMPTY" else "OCR_OBSERVED";
+    const status: []const u8 = for (lines) |ln| {
+        if (ln.observed(min_conf)) break "OCR_OBSERVED";
+    } else if (lines.len == 0) "OCR_EMPTY" else "OCR_UNCERTAIN";
     try w.print(
         "{{\"status\":\"{s}\",\"engine\":\"flowsight-ocr-zig/0.1\",\"templates\":{d},\"elapsed_ms\":{d:.2},\"ocr_ms\":{d:.2},\"items\":[",
         .{ status, atlas_len, total_ms, ocr_ms },
@@ -2266,9 +2294,10 @@ fn writeOcrJson(
 
     for (lines, 0..) |ln, idx| {
         if (idx > 0) try w.writeByte(',');
-        const item_status = if (ln.mean_conf >= min_conf) "OCR_OBSERVED" else "OCR_UNCERTAIN";
+        const item_status = if (ln.observed(min_conf)) "OCR_OBSERVED" else "OCR_UNCERTAIN";
         try w.writeAll("{\"text\":");
         try writeJsonEscaped(w, ln.text);
+        if (ln.periodic_strokes) try w.writeAll(",\"uncertainty_reason\":\"periodic_strokes\"");
         try w.print(
             ",\"bbox\":[{d},{d},{d},{d}],\"confidence\":{d:.1},\"min_char_confidence\":{d:.1},\"status\":\"{s}\"}}",
             .{ ln.x0, ln.y0, ln.x1, ln.y1, ln.mean_conf, ln.min_conf, item_status },

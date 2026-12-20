@@ -1455,6 +1455,7 @@ def _detect_vision_complement(ctx: FilterContext) -> list[dict]:
       - graphic_region: a graphic/pixel-art region (semantic content NOT_DEMONSTRATED)
       - ocr_in_graphic: an OCR item read *inside* a graphic region (suspect reading)
       - low_conf_ocr:   an OCR item below the observed-confidence threshold
+      - periodic_strokes: repeating bars that resemble glyphs
     """
     ocr_items = ctx.artifacts.get('ocr', {}).get('items', [])
     controls = ctx.artifacts.get('controls', {}).get('controls', [])
@@ -1513,7 +1514,10 @@ def _detect_vision_complement(ctx: FilterContext) -> list[dict]:
     # 3. Low-confidence OCR items -> native vision would read them more reliably
     for it in ocr_items:
         conf = float(it.get('confidence', 100.0))
-        if conf < _VC_LOW_CONF:
+        if it.get('uncertainty_reason') == 'periodic_strokes':
+            _add('periodic_strokes', it['bbox'],
+                 'Is this readable text or a repeated pattern of vertical strokes?')
+        elif conf < _VC_LOW_CONF:
             _add(
                 'low_conf_ocr',
                 it['bbox'],
@@ -1522,7 +1526,7 @@ def _detect_vision_complement(ctx: FilterContext) -> list[dict]:
             )
 
     # Rank: graphic regions first (highest value), then by confidence ascending
-    order = {'graphic_region': 0, 'ocr_in_graphic': 1, 'low_conf_ocr': 2}
+    order = {'graphic_region': 0, 'ocr_in_graphic': 1, 'low_conf_ocr': 2, 'periodic_strokes': 3}
     entries.sort(key=lambda e: (order.get(e['reason'], 9), e.get('conf', 0.0)))
     return entries[:8]
 

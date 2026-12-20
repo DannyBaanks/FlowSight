@@ -778,7 +778,8 @@ def _run_zig_ocr(
     for raw_it in data.get('items', []):
         bx = raw_it.get('bbox', [0, 0, 0, 0])
         conf = float(raw_it.get('confidence', 0.0))
-        st = OCR_OBSERVED if conf >= min_observed_conf else OCR_UNCERTAIN
+        # High shape similarity can still come from a periodic pattern.
+        uncertain = raw_it.get('status') == OCR_UNCERTAIN or conf < min_observed_conf
         items.append({
             'text': raw_it.get('text', ''),
             'bbox': [offset_x + int(bx[0]), offset_y + int(bx[1]), offset_x + int(bx[2]), offset_y + int(bx[3])],
@@ -787,8 +788,10 @@ def _run_zig_ocr(
             'confidence_scale': ZIG_CONF_SCALE,
             'engine': engine_ver,
             'source_frame': source_frame,
-            'status': st,
+            'status': OCR_UNCERTAIN if uncertain else OCR_OBSERVED,
         })
+        if raw_it.get('uncertainty_reason'):
+            items[-1]['uncertainty_reason'] = raw_it['uncertainty_reason']
 
     items = _order_items_column_aware(items)
     for idx, it in enumerate(items):

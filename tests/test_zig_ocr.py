@@ -120,6 +120,35 @@ def test_top_chrome_rejects_toolbar_buttons_and_form_labels(tmp_path):
 
 
 @pytest.mark.skipif(not _has_zig_ocr(), reason="flowsight-ocr-zig binary or atlas.fsoa not built")
+def test_periodic_strokes_keep_their_boxes_without_claiming_observed_text(tmp_path):
+    im = Image.new("RGB", (520, 140), "#11141a")
+    draw = ImageDraw.Draw(im)
+    for x in range(30, 390, 12):
+        draw.rectangle((x, 25, x + 1, 39), fill="white")
+        draw.rectangle((x + 5, 25, x + 6, 39), fill="white")
+    bars = flowsight_ocr.run_ocr(np.asarray(im), 0, 0, "bars", backend="zig")
+    assert bars["status"] == flowsight_ocr.OCR_UNCERTAIN
+    assert bars["items"][0]["confidence"] >= flowsight_ocr.DEFAULT_MIN_OBSERVED_CONF
+
+    font = ImageFont.truetype(os.path.join(os.path.dirname(__file__), "..", "zig_ocr", "fonts",
+                                           "DejaVuSansMono.ttf"), 16)
+    draw.text((30, 82), "Build ready", font=font, fill="white")
+    path = tmp_path / "strokes.png"
+    im.save(path)
+    ctx = flowsight_screen.run_pipeline(path, vf="crop=15:10:460:120,ocr=backend=zig")
+    ocr = ctx.artifacts["ocr"]
+    assert ocr["status"] == flowsight_ocr.OCR_OBSERVED
+    pattern, label = ocr["items"]
+    assert pattern["status"] == flowsight_ocr.OCR_UNCERTAIN
+    assert pattern["uncertainty_reason"] == "periodic_strokes"
+    assert label["status"] == flowsight_ocr.OCR_OBSERVED
+    assert label["text"] == "Build ready"
+    entry, = flowsight_screen.vision_complement(ctx)
+    assert entry["reason"] == "periodic_strokes"
+    assert entry["bbox"] == pattern["bbox"] == [30, 25, 385, 40]
+
+
+@pytest.mark.skipif(not _has_zig_ocr(), reason="flowsight-ocr-zig binary or atlas.fsoa not built")
 def test_zig_ocr_rejects_pure_noise_and_checkerboard():
     rng = np.random.default_rng(42)
     noise = rng.integers(0, 256, size=(540, 960, 3), dtype=np.uint8)
