@@ -26,6 +26,7 @@ from selection_eval import (
 )
 
 from flowsight_linked import POLICY
+from flowsight_parts import VERSION as PARTS
 
 
 def check(old, new):
@@ -50,7 +51,25 @@ def check(old, new):
         raise ValueError("unreported change")
 
 
-async def panel(name, rows, memory, known, out):
+def check_parts(old, new):
+    for key in ("regions", "coverage", "multiscale", "selection", "linked", "status"):
+        if old.get(key) != new.get(key):
+            raise ValueError("linked evidence drift")
+    trace = new["parts"]
+    if trace["version"] != PARTS or trace["changed"] != (old["hits"] != new["hits"]):
+        raise ValueError("invalid parts trace")
+    if trace["changed"]:
+        hit = new["hits"][0]
+        expected = old["linked"]
+        if trace["reason"] in ("protect_object", "contradiction"):
+            expected = expected["previous"]
+        elif trace["reason"] != "corroborated":
+            raise ValueError("unknown parts transition")
+        if hit["label"] != expected["label"] or hit["box"] != expected["box"]:
+            raise ValueError("invalid parts choice")
+
+
+async def panel(name, rows, memory, known, out, parts=False):
     before, after = [], []
     async with client(memory) as old, client(memory) as new:
         with ThreadPoolExecutor(10) as pool, out.open("x") as fp:
@@ -71,16 +90,16 @@ async def panel(name, rows, memory, known, out):
                                 "recall",
                                 image_path=path,
                                 locator="multiscale",
-                                selector="context",
+                                selector="linked" if parts else "context",
                             ),
                             new(
                                 "recall",
                                 image_path=path,
                                 locator="multiscale",
-                                selector="linked",
+                                selector="parts" if parts else "linked",
                             ),
                         )
-                    check(a, b)
+                    (check_parts if parts else check)(a, b)
                     before.append(inspect(row, a))
                     after.append(inspect(row, b))
                     save(fp, {"photo": row, "decoded": sha, "before": a, "after": b})
@@ -93,7 +112,7 @@ async def panel(name, rows, memory, known, out):
     }
 
 
-async def run(memory, out):
+async def run(memory, out, parts=False):
     os.umask(0o077)
     groups = panels()
     # Unfamiliar classes from the localization test lack semantic lessons.
@@ -123,7 +142,7 @@ async def run(memory, out):
         known.update(receipt["decoded"])
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     report = {
-        "version": POLICY,
+        "version": PARTS if parts else POLICY,
         "started": utc(),
         "python": sys.version,
         "command": sys.argv,
@@ -134,7 +153,7 @@ async def run(memory, out):
     }
 
     async def evaluate(k, rows):
-        result = await panel(k, rows, memory, known, out / (k + ".jsonl"))
+        result = await panel(k, rows, memory, known, out / (k + ".jsonl"), parts)
         report[k] = result
         print(k, result["before"]["total"], result["after"]["total"], flush=True)
 
@@ -161,5 +180,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for flag in ("memory", "out"):
         parser.add_argument("--" + flag, type=Path, required=True)
+    parser.add_argument(
+        "--parts", action="store_true", help="compare linked memory with graph review"
+    )
     args = parser.parse_args()
-    asyncio.run(run(args.memory, args.out))
+    asyncio.run(run(args.memory, args.out, args.parts))

@@ -23,6 +23,7 @@ import flowsight_coverage as coverage
 import flowsight_decision as decision
 import flowsight_linked as linked
 import flowsight_multiscale as multiscale
+import flowsight_parts as parts
 import flowsight_pixels as px
 import flowsight_relations as rel
 import flowsight_selection as selection
@@ -314,6 +315,7 @@ def learn(
     positive=True,
     source="human",
     link_scales=False,
+    part_mask=None,
 ):
     if confirmed is not True:
         raise ValueError("requires an explicit correction or verified annotation")
@@ -321,6 +323,9 @@ def learn(
         raise ValueError(
             "objects need a confirmed box; scene=true only for whole scenes"
         )
+    if part_mask is not None:
+        mask = parts.mask_cells(part_mask)
+        link_scales = True
     if link_scales and (scene or not positive):
         raise ValueError("scale links require a confirmed positive object")
     label = clean(label)
@@ -336,6 +341,8 @@ def learn(
             attention_input(im), attention.targets(im.size, box)
         )
     views = linked.describe(im, [box], features)[0] if link_scales else None
+    if part_mask is not None:
+        packed = parts.encode(features([px._crop(im, box)[1]], 224)[0])
     key = (label, sha, json.dumps(box), scene, VERSION)
     with database(True) as db:
         old = db.execute(
@@ -358,11 +365,14 @@ def learn(
                 upgraded = True
             if views is not None:
                 linked.store(db, old["id"], views)
+            if part_mask is not None:
+                parts.store(db, old["id"], packed, mask)
             return {
                 "status": "DUPLICATE",
                 "id": old["id"],
                 "attention_added": upgraded,
                 **({"linked": linked.VERSION} if link_scales else {}),
+                **({"parts": parts.VERSION} if part_mask is not None else {}),
             }
         if (
             db.execute(
@@ -380,6 +390,8 @@ def learn(
             attention.store(db, cur.lastrowid, system)
         if views is not None:
             linked.store(db, cur.lastrowid, views)
+        if part_mask is not None:
+            parts.store(db, cur.lastrowid, packed, mask)
         return {
             "status": "TAUGHT" if positive else "REJECTED",
             "id": cur.lastrowid,
@@ -388,6 +400,7 @@ def learn(
             "source": source,
             "attention_added": system is not None,
             **({"linked": linked.VERSION} if link_scales else {}),
+            **({"parts": parts.VERSION} if part_mask is not None else {}),
         }
 
 
@@ -405,6 +418,7 @@ def forget(memory_id, confirmed=False):
             _invalidate(db)
             attention.withdraw(db, memory_id)
             linked.withdraw(db, memory_id)
+            parts.withdraw(db, memory_id)
         return {
             "status": "WITHDRAWN" if updated.rowcount else "NOT_FOUND",
             "id": memory_id,
@@ -507,8 +521,10 @@ def recall(
     if propose_only and (box is not None or label):
         raise ValueError("blind proposals take only an image")
     sha, im = load(image_path, box)
-    if selector not in ("auto", "legacy", "context", "decision", "linked"):
-        raise ValueError("selector must be auto, legacy, context, decision or linked")
+    if selector not in ("auto", "legacy", "context", "decision", "linked", "parts"):
+        raise ValueError(
+            "selector must be auto, legacy, context, decision, linked or parts"
+        )
     if selector == "decision" and (locator != "coverage" or label or box is not None):
         raise ValueError("decision requires coverage on an unlabeled full photo")
     if propose_only:
@@ -528,10 +544,12 @@ def recall(
                 (VERSION, label, label, box is not None, LIMIT),
             ).fetchall()
         )
-        if selector == "linked":
+        if selector in ("linked", "parts"):
             if label:
                 raise ValueError("linked recall takes no label hint")
             links = linked.read(db, rows)
+            if selector == "parts":
+                records = parts.read(db, rows)
         if selector == "decision":
             weights = decision.fitted(db)
         if selector == "auto":
@@ -565,7 +583,7 @@ def recall(
     # Keep the class ordering and its first-stage scores intact. The second
     # stage refines only the top object, never a scene or an explicit correction.
     if (
-        selector in ("context", "decision", "linked")
+        selector in ("context", "decision", "linked", "parts")
         and spatial is not None
         and not label
         and hits
@@ -590,7 +608,7 @@ def recall(
             "similarity": round(winner["similarity"], 4),
             "rank_score": top["rank_score"],
         }
-    if selector == "linked":
+    if selector in ("linked", "parts"):
         if any(r["sha"] == sha for r in rows):
             result["linked"] = {
                 "version": linked.POLICY,
@@ -610,7 +628,24 @@ def recall(
                 features,
                 provided=box is not None,
             )
+            if selector == "parts":
+                ranked, result["parts"] = parts.review(
+                    im,
+                    records,
+                    features,
+                    result["hits"],
+                    ranked,
+                    result["linked"],
+                    regions,
+                    alternatives,
+                )
             result["hits"] = ranked[:limit]
+        if selector == "parts" and "parts" not in result:
+            result["parts"] = {
+                "version": parts.VERSION,
+                "reason": "same_image",
+                "changed": False,
+            }
     result["status"] = "HYPOTHESIS" if hits else "UNKNOWN"
     if blocked:
         result["counterexample"] = max(blocked, key=lambda x: x["similarity"])
