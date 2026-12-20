@@ -41,6 +41,7 @@ import flowsight_index as fidx
 import flowsight_pixels as fpix
 import flowsight_focus as ffocus
 import flowsight_relations as frel
+import flowsight_space as fspace
 import flowsight_screen as fscr
 import flowsight_timeline as ftl
 import flowsight_vlm as fvlm
@@ -237,13 +238,16 @@ def flowsight_stitch_blocks(
         'Relations (pixels mode, 512..16384 chars) returns FSR1 approximate contour boxes, '
         'orientation, repeatability across five contrast thresholds, fill and mirror overlap, '
         'local colors and relative position. Votes are not probabilities or object labels. '
-        'Queries: summary, point, scanline, region, field, instructions, find, components, edges, plane, focus, landmarks, relations.'
+        'Spatial (pixels mode, 512..16384 chars) describes approximate dimensions. FSD1 may '
+        'supply aligned axial Z in mm. For ordinary photos Z is unknown. Treat IF as a '
+        'conditional hypothesis. xyz returns exact RGBA bits and a camera point if available. '
+        'Queries: summary, point, scanline, region, field, instructions, find, components, edges, plane, focus, landmarks, relations, spatial, xyz.'
     ),
 )
 def flowsight_inspect_lossless(
     image_path: str,
     mode: Literal['flow', 'visual', 'pixels'] = 'flow',
-    query: Literal['summary', 'point', 'scanline', 'region', 'field', 'instructions', 'find', 'components', 'edges', 'plane', 'focus', 'landmarks', 'relations'] = 'summary',
+    query: Literal['summary', 'point', 'scanline', 'region', 'field', 'instructions', 'find', 'components', 'edges', 'plane', 'focus', 'landmarks', 'relations', 'spatial', 'xyz'] = 'summary',
     x: int = 0,
     y: int = 0,
     w: int = 16,
@@ -262,10 +266,17 @@ def flowsight_inspect_lossless(
             return f'DENY file not found: {image_path}'
         if mode == 'pixels':
             try:
-                im = fpix.read_image(p)
-                if query in ('focus', 'landmarks', 'relations'):
+                scene = fspace.read(p)
+                im = scene.image
+                if query == 'xyz':
+                    if exact:
+                        return 'DENY camera coordinates are derived, use point for exact samples'
+                    return scene.point(x, y)
+                if query in ('focus', 'landmarks', 'relations', 'spatial'):
                     if exact:
                         return f'DENY {query} is approximate, use summary or region with exact=true'
+                    if query == 'spatial':
+                        return fspace.describe(scene, max_chars, min(limit, frel.MAX_REGIONS))
                     if query == 'relations':
                         return frel.relations(im, max_chars, min(limit, frel.MAX_REGIONS))
                     encode = ffocus.focus if query == 'focus' else ffocus.landmarks
@@ -277,10 +288,10 @@ def flowsight_inspect_lossless(
                 if query in ('summary', 'region'):
                     box = (x, y, w, h) if query == 'region' else None
                     return fpix.text_map(im, box, max_chars, exact)
-                return 'DENY pixels supports summary, region, point, plane, focus, landmarks and relations'
+                return 'DENY pixels supports summary, region, point, plane, focus, landmarks, relations, spatial and xyz'
             except fpix.ERRORS as e:
                 return f'DENY {e}'
-        if query in ('focus', 'landmarks', 'relations'):
+        if query in ('focus', 'landmarks', 'relations', 'spatial', 'xyz'):
             return f'DENY {query} requires mode=pixels'
         key = hashlib.sha256(f'{p}:{p.stat().st_mtime_ns}:{mode}'.encode()).hexdigest()[:16]
         cache_dir = Path(tempfile.gettempdir()) / 'flowsight_lossless_cache'
