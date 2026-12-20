@@ -1,6 +1,8 @@
 """Construct two pinhole projections with different geometry and identical RGBA."""
 from pathlib import Path
 import argparse
+import base64
+import json
 import sys
 
 import numpy as np
@@ -39,15 +41,20 @@ def demo(folder):
     assert a.image.tobytes() == b.image.tobytes()
     assert not np.array_equal(a.depth, b.depth)
     space.px._write(folder/"image.png", space.px.png_bytes(a.image))
+    packets = []
     for name, scene in zip(WORLDS, (a, b)):
         with (folder/f"{name}-mm.png").open("xb") as target:
             Image.fromarray(scene.depth).save(target, "PNG")
         data = space.pack(scene)
+        packets.append(base64.b64encode(data).decode("ascii"))
         recovered = space.unpack(data)
         assert np.array_equal(recovered.depth, scene.depth)
         assert recovered.image.tobytes() == scene.image.tobytes()
         space.px._write(folder/f"{name}.fsd", data)
         print(name, space.describe(recovered))
+    template = Path(__file__).with_name("space.html").read_text(encoding="utf8")
+    page = template.replace("__PACKETS__", json.dumps(packets))
+    space.px._write(folder/"espacio.html", page.encode())
     print("Same RGBA, different Z", space.px.digest(a.image).hex())
 
 

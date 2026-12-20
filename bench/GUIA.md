@@ -196,3 +196,126 @@ filtered scenes 100 found=97 correct=97 background=0 shuffled=0
 Se comparan un umbral, cinco umbrales, la incorporación de interiores y la versión final con filtro bilateral y tolerancia ajustada. Cada escena incluye dos rectángulos o elipses alargados sobre campos sintéticos. La prueba JPEG usa calidad 75. **found** exige que las dos primeras cajas coincidan con las verdaderas, con intersección sobre unión de al menos 0,50 en cada una. **correct** exige además los dos ejes y los signos de ambos desplazamientos. **background** y **shuffled** cuentan escenas que produjeron algún candidato sobre fondos sin figuras y sobre píxeles barajados respectivamente.
 
 El control barajado conserva los valores RGB y rompe la vecindad. Un resultado bueno en este ensayo no mide profundidad, reconocimiento de categorías ni desempeño general en fotografías.
+
+## Reconstruir la imagen desde capas binarias y explorar la profundidad
+
+```bash
+python3 -B bench/space_pairs.py reports/pixels-local/espacio/lab
+```
+
+**Regla de oro.** La capa binaria indica el peso de un bit. La profundidad física necesita otra fuente de datos. Una imagen RGB por sí sola no determina las dimensiones en milímetros.
+
+Desde la raíz de FlowSight usa una ruta de salida nueva. Abre el archivo `espacio.html` del directorio generado en un navegador con DecompressionStream y Web Crypto. La demo es autónoma. Esta es la salida de referencia.
+
+```text
+a FSD1 320x240 RGBA8 EXACT bits | APPROX contours xywh_px
+SUPPLIED axial Z mm, 0 unknown. fx,fy,cx,cy=240,240,160,120 px.
+XYZ right/down/forward mm. Center at median Z. WH assumes front-facing flat box.
+R1 51,71,73,97 vertical RGB=#d33336 votes=5/5 XYZ=(-453.1,-3.1,1500.0) WH=(456.2,606.2) valid=100%
+R2 207,87,49,65 vertical RGB=#1d50c7 votes=5/5 XYZ=(893.8,-6.2,3000.0) WH=(612.5,812.5) valid=100%
+b FSD1 320x240 RGBA8 EXACT bits | APPROX contours xywh_px
+SUPPLIED axial Z mm, 0 unknown. fx,fy,cx,cy=240,240,160,120 px.
+XYZ right/down/forward mm. Center at median Z. WH assumes front-facing flat box.
+R1 51,71,73,97 vertical RGB=#d33336 votes=5/5 XYZ=(-906.2,-6.2,3000.0) WH=(912.5,1212.5) valid=100%
+R2 207,87,49,65 vertical RGB=#1d50c7 votes=5/5 XYZ=(446.9,-3.1,1500.0) WH=(306.2,406.2) valid=100%
+Same RGBA, different Z 0caa62bf0d6912f7dc60b679d11c10905d2e73698f9eddcb5ad15dfc7bd90112
+```
+
+Selecciona **Vista frontal** y cambia entre A y B. La imagen coincide. Gira la nube y verás cómo cambia la distancia de cada panel. Haz clic en un píxel de la vista original y pulsa **Capas de bits**. Cada nivel activo aporta dos elevado al índice del nivel al valor del canal. Puedes cambiar de canal, usar las flechas para mover la selección y abrir otro archivo FSD1. El navegador reconstruye las muestras desde el paquete. Al mostrar imágenes grandes reduce la resolución de la vista previa.
+
+### Crear y recuperar los datos
+
+Para conservar solamente la imagen, cambia la ruta de entrada por tu foto. Si no hay datos de profundidad la vista métrica permanecerá desactivada.
+
+```bash
+python3 -B flowsight_space.py pack reports/pixels-local/espacio/lab/image.png reports/pixels-local/espacio/lab/solo-color.fsd
+```
+
+```text
+FSD1 RGBA8 EXACT bytes=910 Z=unknown
+```
+
+Para incluir distancia, entrega un PNG monocromo de 16 bits del mismo tamaño, alineado píxel a píxel y sin distorsión. Cada muestra representa la coordenada Z axial en milímetros. El cero significa desconocido. Los parámetros de cámara son las focales fx, fy y el punto principal cx, cy, en píxeles. El centro del primer píxel se sitúa en (0,5, 0,5). Usa la calibración de tu propio sensor. Los valores del ejemplo corresponden solo a la escena sintética.
+
+```bash
+python3 -B flowsight_space.py pack reports/pixels-local/espacio/lab/image.png reports/pixels-local/espacio/lab/escena.fsd --depth-mm reports/pixels-local/espacio/lab/a-mm.png --camera 240 240 160 120
+```
+
+```text
+FSD1 RGBA8 EXACT bytes=1735 Z=supplied
+```
+
+Recupera la imagen original decodificada. El archivo incluye RGBA de 8 o 16 bits por canal, incluso el color oculto por transparencia. El contenedor de cámara y los metadatos quedan fuera.
+
+```bash
+python3 -B flowsight_space.py rebuild reports/pixels-local/espacio/lab/escena.fsd reports/pixels-local/espacio/lab/recuperada.png
+```
+
+```text
+EXACT sha256_wh_rgba=0caa62bf0d6912f7dc60b679d11c10905d2e73698f9eddcb5ad15dfc7bd90112
+```
+
+Exporta una nube PLY con XYZ en mm, índices de píxel y RGBA. Omite puntos sin profundidad.
+
+```bash
+python3 -B flowsight_space.py ply reports/pixels-local/espacio/lab/escena.fsd reports/pixels-local/espacio/lab/geometria.ply
+```
+
+```text
+PLY points=76800 XYZ_mm
+```
+
+Consulta una muestra. Las coordenadas de cámara son X hacia la derecha, Y hacia abajo y Z hacia delante. Para cada píxel u,v se calcula X = (u + 0,5 − cx) Z / fx, y de manera análoga Y.
+
+```bash
+python3 -B flowsight_space.py point reports/pixels-local/espacio/lab/escena.fsd 88 120
+```
+
+```text
+EXACT (88,120) RGBA8 #d33336ff MSB..LSB 11010011 00110011 00110110 11111111
+XYZ_mm=(-446.875,3.125,1500) supplied-Z
+```
+
+Para el agente, las consultas de `flowsight_inspect_lossless` en modo `pixels` son `query="xyz"` para el punto y `query="spatial"` para el resumen siguiente. Si el MCP estaba abierto durante la actualización, reinícialo en esa sesión.
+
+```bash
+python3 -B flowsight_space.py describe reports/pixels-local/espacio/lab/escena.fsd
+```
+
+```text
+FSD1 320x240 RGBA8 EXACT bits | APPROX contours xywh_px
+SUPPLIED axial Z mm, 0 unknown. fx,fy,cx,cy=240,240,160,120 px.
+XYZ right/down/forward mm. Center at median Z. WH assumes front-facing flat box.
+R1 51,71,73,97 vertical RGB=#d33336 votes=5/5 XYZ=(-453.1,-3.1,1500.0) WH=(456.2,606.2) valid=100%
+R2 207,87,49,65 vertical RGB=#1d50c7 votes=5/5 XYZ=(893.8,-6.2,3000.0) WH=(612.5,812.5) valid=100%
+```
+
+### Reconstruir desde el volumen 3D de bits
+
+El PLY de bits usa Z como índice binario. Cada vóxel en (u, v, k) contiene los cuatro bits de esa capa como valores 0 o 255 en rojo, verde, azul y alpha_bit. Si los cuatro son cero se omite. Para recuperar el color de un canal se suman los pesos de sus bits activos. Este PLY no guarda las distancias. En una foto grande puede ocupar hasta 16 bytes por píxel por capa. Para uso cotidiano conserva el FSD1 comprimido.
+
+```bash
+python3 -B flowsight_space.py volume reports/pixels-local/espacio/lab/escena.fsd reports/pixels-local/espacio/lab/bits.ply
+```
+
+```text
+FSB1 voxels=614400 Z=bit_index
+```
+
+```bash
+python3 -B flowsight_space.py unvolume reports/pixels-local/espacio/lab/bits.ply reports/pixels-local/espacio/lab/desde-bits.png
+```
+
+```text
+EXACT sha256_wh_rgba=0caa62bf0d6912f7dc60b679d11c10905d2e73698f9eddcb5ad15dfc7bd90112
+```
+
+| Resultado | Qué significa |
+|---|---|
+| EXACT | Se preservan las muestras RGBA, verificables por el mismo hash de dimensiones y valores. |
+| Z=UNKNOWN o IF | La escala física se desconoce. El cociente de distancias solo se sostiene bajo las condiciones indicadas. |
+| SUPPLIED | Se usó profundidad externa. Depende de la calibración y el registro del mapa. |
+| APPROX, WH, valid | El ancho y alto estimados usan la caja del contorno a su profundidad mediana, suponiendo una superficie paralela a la imagen. El porcentaje mide la cobertura de Z válida dentro de la silueta estimada. |
+| DENY | Revisa la integridad, el tipo de archivo, la cámara y que el destino esté libre. |
+
+**Trampas.** Cada píxel aporta como máximo una superficie visible. Al girar aparecen huecos donde no había mediciones. Un editor de mallas puede reordenar los vértices o quitar las propiedades personalizadas. `unvolume` exige el orden original por capa, fila y columna y el perfil FSB1 del exportador. La imagen decodificada se comprueba contra su SHA-256. El visor representa RGBA16 con los ocho bits altos, aunque el inspector numérico conserva los dieciséis.
