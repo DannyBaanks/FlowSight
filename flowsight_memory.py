@@ -20,6 +20,7 @@ from PIL import Image
 
 import flowsight_attention as attention
 import flowsight_coverage as coverage
+import flowsight_decision as decision
 import flowsight_pixels as px
 import flowsight_relations as rel
 import flowsight_selection as selection
@@ -150,6 +151,7 @@ def _fit(db, locator):
 def _invalidate(db):
     selection.invalidate(db)
     coverage.invalidate(db)
+    decision.invalidate(db)
 
 
 def _locate(im, locator, fit):
@@ -402,66 +404,8 @@ def history(memory_id=None, label="", limit=10):
         return [dict(row) | {"box": json.loads(row["box"])} for row in entries]
 
 
-def recall(
-    image_path,
-    box=None,
-    limit=3,
-    *,
-    label="",
-    propose_only=False,
-    locator="auto",
-    selector="auto",
-):
-    if not 1 <= limit <= 10:
-        raise ValueError("limit 1..10")
-    if label:
-        label = clean(label)
-    if propose_only and (box is not None or label):
-        raise ValueError("blind proposals take only an image")
-    sha, im = load(image_path, box)
-    if selector not in ("auto", "legacy", "context"):
-        raise ValueError("selector must be auto, legacy or context")
-    if propose_only:
-        regions, used = locate(im, locator)
-        return {"regions": regions, "hits": [], "status": "PROPOSALS", **used}
-    with database() as db:
-        # Fit, policy and lessons must refer to the same revision, even during a write.
-        if db is not None:
-            db.execute("BEGIN")
-        fit = _fit(db, locator) if box is None else None
-        rows = (
-            []
-            if db is None
-            else db.execute(
-                """SELECT * FROM lessons WHERE withdrawn IS NULL AND encoder=?
-            AND (?='' OR label=?) AND (?=0 OR scene=0) ORDER BY id LIMIT ?""",
-                (VERSION, label, label, box is not None, LIMIT),
-            ).fetchall()
-        )
-        if selector == "auto":
-            selector = selection.policy(db)
-    regions, used, spatial = (
-        _locate(im, locator, fit)
-        if box is None
-        else ([box], {"locator": "provided"}, None)
-    )
-    result = {"regions": regions, "hits": [], "status": "PROPOSALS", **used}
-    if not rows:
-        return result | {"status": "UNKNOWN"}
-    full = [0, 0, *im.size]
-    boxes = regions + [full] if box is None else regions
-    # Previously corrected locations are useful on the original image, but
-    # never enter class-agnostic proposals, even for repeat queries.
-    if box is None:
-        for row in rows:
-            b = json.loads(row["box"])
-            if row["sha"] == sha and b not in boxes and len(boxes) < 20:
-                boxes.append(b)
-    vectors = encode(im, boxes)
-    memory = np.frombuffer(b"".join(row["vector"] for row in rows), "<f4").reshape(
-        len(rows), 1280
-    )
-    scores = np.clip(vectors @ memory.T, -1, 1)
+def _candidates(rows, sha, boxes, full, scores, label, used):
+    """Use identical positive and counterexample gates for training and inference."""
     hits = []
     blocked = []
     alternatives = {}
@@ -520,11 +464,81 @@ def recall(
             )
             if not scene:
                 alternatives[name] = (pos, candidates)
+    return hits, blocked, alternatives
+
+
+def recall(
+    image_path,
+    box=None,
+    limit=3,
+    *,
+    label="",
+    propose_only=False,
+    locator="auto",
+    selector="auto",
+):
+    if not 1 <= limit <= 10:
+        raise ValueError("limit 1..10")
+    if label:
+        label = clean(label)
+    if propose_only and (box is not None or label):
+        raise ValueError("blind proposals take only an image")
+    sha, im = load(image_path, box)
+    if selector not in ("auto", "legacy", "context", "decision"):
+        raise ValueError("selector must be auto, legacy, context or decision")
+    if selector == "decision" and (locator != "coverage" or label or box is not None):
+        raise ValueError("decision requires coverage on an unlabeled full photo")
+    if propose_only:
+        regions, used = locate(im, locator)
+        return {"regions": regions, "hits": [], "status": "PROPOSALS", **used}
+    with database() as db:
+        # Fit, policy and lessons must refer to the same revision, even during a write.
+        if db is not None:
+            db.execute("BEGIN")
+        fit = _fit(db, locator) if box is None else None
+        rows = (
+            []
+            if db is None
+            else db.execute(
+                """SELECT * FROM lessons WHERE withdrawn IS NULL AND encoder=?
+            AND (?='' OR label=?) AND (?=0 OR scene=0) ORDER BY id LIMIT ?""",
+                (VERSION, label, label, box is not None, LIMIT),
+            ).fetchall()
+        )
+        if selector == "decision":
+            weights = decision.fitted(db)
+        if selector == "auto":
+            selector = selection.policy(db)
+    regions, used, spatial = (
+        _locate(im, locator, fit)
+        if box is None
+        else ([box], {"locator": "provided"}, None)
+    )
+    result = {"regions": regions, "hits": [], "status": "PROPOSALS", **used}
+    if not rows:
+        return result | {"status": "UNKNOWN"}
+    full = [0, 0, *im.size]
+    boxes = regions + [full] if box is None else regions
+    # Previously corrected locations are useful on the original image, but
+    # never enter class-agnostic proposals, even for repeat queries.
+    if box is None:
+        for row in rows:
+            b = json.loads(row["box"])
+            if row["sha"] == sha and b not in boxes and len(boxes) < 20:
+                boxes.append(b)
+    vectors = encode(im, boxes)
+    memory = np.frombuffer(b"".join(row["vector"] for row in rows), "<f4").reshape(
+        len(rows), 1280
+    )
+    scores = np.clip(vectors @ memory.T, -1, 1)
+    hits, blocked, alternatives = _candidates(
+        rows, sha, boxes, full, scores, label, used
+    )
     result["hits"] = sorted(hits, key=lambda h: -h["rank_score"])[:limit]
     # Keep the class ordering and its first-stage scores intact. The second
     # stage refines only the top object, never a scene or an explicit correction.
     if (
-        selector == "context"
+        selector in ("context", "decision")
         and spatial is not None
         and not label
         and hits
@@ -536,6 +550,13 @@ def recall(
         choice, trace = selection.choose(
             candidates, im.size, spatial, rows, memory, scores, pos
         )
+        if selector == "decision":
+            features = decision.measure(
+                candidates, im.size, spatial, rows, memory, scores, pos, fit[2][0]
+            )
+            choice, result["decision"] = decision.choose(
+                candidates, choice, im.size, features, weights
+            )
         winner = candidates[choice]
         result["selection"] = trace
         result["hits"][0] = winner | {
