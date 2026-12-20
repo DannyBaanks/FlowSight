@@ -2,7 +2,7 @@
 
 > **Importante:** Este documento NO ha sido aplicado al hub global. Registrar o reiniciar `isymcp-hub.service` desconecta momentáneamente las sesiones TUI activas; hazlo solo cuando quieras activarlo.
 
-## Tools expuestas por `flowsight_mcp.py` (14 tools, solo lectura sobre imágenes/videos)
+## Tools expuestas por `flowsight_mcp.py` (15 tools, solo lectura sobre imágenes/videos)
 
 1. `flowsight_map_blocks` — partición `1920×1080` en mitades/cuartos con paleta global y error medido.
 2. `flowsight_get_block` — inspección compacta de un bloque (color + bordes Sobel + regiones).
@@ -18,6 +18,7 @@
 12. `flowsight_index_search` — búsqueda visual progresiva top-K (BM25 + filtros `theme`/`color`/`since`/`until`) con evidencia OCR, `bbox` exacto y sugerencia de `crop`.
 13. `flowsight_index_purge` — expiración o purga explícita (`expired`, `all`, `sha256`, `path_prefix`).
 14. `flowsight_timeline_scan` — percepción temporal sobre videos (`.mp4/.mkv/.webm`) o secuencias ordenadas de capturas con salto de frames estáticos y eventos con timestamp.
+15. `flowsight_recall` — recupera ejemplos RGB-D del [índice sintético local](../bench/GUIA.md#buscar-escenas-por-estructura). Con `structure_only=true` y una referencia (`like_id`, `boxes` o `image_path`) compara la geometría sin usar el color para ordenar los resultados.
 
 ## Activación opt-in de `vlm_probe` en MCP (apagado por defecto)
 

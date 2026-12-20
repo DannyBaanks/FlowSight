@@ -119,7 +119,7 @@ class M5VideoTimelineTests(unittest.TestCase):
 
 
 class M5MCPStdioTests(unittest.TestCase):
-    def test_mcp_stdio_exposes_14_tools_index_and_timeline(self) -> None:
+    def test_mcp_stdio_exposes_15_tools_index_recall_and_timeline(self) -> None:
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
 
@@ -142,8 +142,9 @@ class M5MCPStdioTests(unittest.TestCase):
                         await session.initialize()
                         tools = await session.list_tools()
                         names = {t.name for t in tools.tools}
-                        self.assertEqual(len(names), 14)
+                        self.assertEqual(len(names), 15)
                         for expected in (
+                            'flowsight_recall',
                             'flowsight_index_add',
                             'flowsight_index_search',
                             'flowsight_index_purge',

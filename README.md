@@ -2,7 +2,7 @@
 
 **«No dije que quisiera que fuera lo mismo. Quiero que funcione».**
 
-**FlowSight** es un periférico local, modular y de solo lectura (CLI + servidor MCP stdio con **14 tools**) que permite a modelos **100 % solo-texto** inspeccionar capturas de pantalla, secuencias temporales, videos de interfaces gráficas, imágenes de alta resolución (`1920×1080`) y programas visuales de [FLOW](https://github.com/DannyBaanks/FLOW) sin volcar JSONs gigantes por píxel y sin depender de visión multimodal nativa.
+**FlowSight** es un periférico local, modular y de solo lectura (CLI + servidor MCP stdio con **15 tools**) que permite a modelos **100 % solo-texto** inspeccionar capturas de pantalla, secuencias temporales, videos de interfaces gráficas, imágenes de alta resolución (`1920×1080`) y programas visuales de [FLOW](https://github.com/DannyBaanks/FLOW) sin volcar JSONs gigantes por píxel y sin depender de visión multimodal nativa.
 
 > **Principio epistémico:** FlowSight **no** finge visión humana ni reemplaza medidas exactas con conjeturas. Toda salida separa explícitamente hechos medidos (`DEMONSTRATED`: geometría, coordenadas globales, colores, OCR observado, hashes) de hipótesis (`INFERRED`: p. ej. `STATE_CHANGED_CANDIDATE`, `VLM_INFERRED`) y límites (`NOT_DEMONSTRATED`). **Nunca ejecuta clics** y mantiene `FLOW` y `FlowGen` completamente intactos.
 
@@ -76,14 +76,15 @@ Para fotografías e imágenes grandes (>64 colores, hasta `8192 px`):
 
 ---
 
-## Servidor MCP (`flowsight_mcp.py` — 14 tools stdio)
+## Servidor MCP (`flowsight_mcp.py` — 15 tools stdio)
 
-Expone **14 tools** (solo lectura sobre imágenes/videos; compatible con `mcp 2.x` y configuración local `~/.config/isycode/mcp.json` o `isymcp-hub` — ver guía detallada en [`docs/MCP_REGISTRATION.md`](docs/MCP_REGISTRATION.md)):
+Expone **15 tools** (solo lectura sobre imágenes/videos; compatible con `mcp 2.x` y configuración local `~/.config/isycode/mcp.json` o `isymcp-hub` — ver guía detallada en [`docs/MCP_REGISTRATION.md`](docs/MCP_REGISTRATION.md)):
 
 | Grupo | Tools |
 |---|---|
 | **Filtros de pantalla (M3/M4)** | `flowsight_screen_filters`, `flowsight_screen_run` (con `one_shot=true` = preset `--one-shot`), `flowsight_screen_query` (incl. selector `vision_complement`); ambos aceptan `canonical=true` |
 | **Índice progresivo (M5-A)** | `flowsight_index_add`, `flowsight_index_search`, `flowsight_index_purge` |
+| **[RAG geométrico](bench/GUIA.md#buscar-escenas-por-estructura)** | `flowsight_recall` recupera ejemplos RGB-D por texto, imagen, ID o dos cajas. |
 | **Timeline / Video (M5-B)** | `flowsight_timeline_scan` |
 | **Bloques 1920×1080 (M2)** | `flowsight_map_blocks`, `flowsight_get_block`, `flowsight_subdivide_block`, `flowsight_stitch_blocks` |
 | **Lossless FLOW / Visual (M1)** | `flowsight_inspect_lossless` |

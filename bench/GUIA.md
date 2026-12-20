@@ -319,3 +319,142 @@ EXACT sha256_wh_rgba=0caa62bf0d6912f7dc60b679d11c10905d2e73698f9eddcb5ad15dfc7bd
 | DENY | Revisa la integridad, el tipo de archivo, la cámara y que el destino esté libre. |
 
 **Trampas.** Cada píxel aporta como máximo una superficie visible. Al girar aparecen huecos donde no había mediciones. Un editor de mallas puede reordenar los vértices o quitar las propiedades personalizadas. `unvolume` exige el orden original por capa, fila y columna y el perfil FSB1 del exportador. La imagen decodificada se comprueba contra su SHA-256. El visor representa RGBA16 con los ocho bits altos, aunque el inspector numérico conserva los dieciséis.
+
+## Buscar escenas por estructura
+
+```bash
+python3 -B flowsight_rag.py search --like 4061 --structure-only --limit 1
+```
+
+```text
+FlowSight RGB-D | Ejemplos sintéticos. Cita los ID. No transfieras sus medidas a una foto.
+[S4951] structure=0.974 círculo amarillo a la izquierda y círculo rojo a la derecha. Posición del izquierdo: arriba. Más cerca de la cámara: círculo rojo. Al fondo: círculo amarillo. Cajas superpuestas. El rojo oculta parte del amarillo.
+Respecto a [S4061] (izq./der.) formas rectángulo/triángulo → círculo/círculo, colores morado/naranja → amarillo/rojo, misma disposición y altura relativa, mismo orden de profundidad.
+amarillo xywh_px=47,40,48,48 Z=2850 mm, ancho×alto=855×855 mm
+rojo xywh_px=70,45,42,42 Z=1300 mm, ancho×alto=341.25×341.25 mm
+[S4952] Píxeles distintos al invertir Z, delante amarillo.
+```
+
+**Regla de oro.** Cada distancia pertenece a su mundo sintético. Para una foto sin profundidad externa deja Z como desconocida, incluso cuando la similitud sea alta.
+
+Ejecuta desde la raíz de FlowSight. El ejemplo usa el ID numérico de S4061. La referencia y su gemela se excluyen del ranking. Con dos cajas dadas en orden x, y, ancho, alto también puedes omitir por completo el color y la profundidad.
+
+```bash
+python3 -B flowsight_rag.py search --boxes 10 10 21 40 90 10 23 30 --structure-only --limit 1
+```
+
+```text
+FlowSight RGB-D | Ejemplos sintéticos. Cita los ID. No transfieras sus medidas a una foto.
+[S1091] structure=0.982 rectángulo naranja a la izquierda y círculo azul a la derecha. Posición del izquierdo: alineados. Más cerca de la cámara: rectángulo naranja. Al fondo: círculo azul.
+naranja xywh_px=28,39,28,46 Z=1200 mm, ancho×alto=210×345 mm
+azul xywh_px=136,45,34,34 Z=3250 mm, ancho×alto=690.625×690.625 mm
+[S1092] Mismos píxeles, delante azul.
+```
+
+### Consultar por significado
+
+El texto combina el modelo multilingüe E5, búsqueda de palabras FTS5 y reglas bilingües para enlazar figuras con colores y posiciones.
+
+```bash
+python3 -B flowsight_rag.py search 'un disco carmesí a la izquierda de un rombo verde' --limit 1
+```
+
+```text
+FlowSight RGB-D | Ejemplos sintéticos. Cita los ID. No transfieras sus medidas a una foto.
+[S3379] cosine=0.881 círculo rojo a la izquierda y rombo verde a la derecha. Posición del izquierdo: abajo. Más cerca de la cámara: rombo verde. Al fondo: círculo rojo.
+rojo xywh_px=24,58,42,42 Z=4000 mm, ancho×alto=1050×1050 mm
+verde xywh_px=122,27,38,32 Z=1050 mm, ancho×alto=249.375×210 mm
+[S3380] Mismos píxeles, delante rojo.
+```
+
+En ISyCode, la herramienta MCP `flowsight_recall` acepta `query` y una referencia opcional. Para repetir el primer ejemplo envía `{"like_id":4061,"structure_only":true,"limit":1}`. También acepta `boxes` como dos listas de cuatro números o `image_path` para un archivo local. Cuando usas una imagen, FSR1 estima dos regiones. Si faltan regiones, la búsqueda exclusivamente estructural se abstiene. El índice se abre en modo lectura. Un agente conectado a un proveedor externo puede enviarle el texto de los ejemplos.
+
+### Recuperar los píxeles y la profundidad
+
+Esta copia local ya contiene los archivos de salida del ejemplo. Elige nombres nuevos al repetirlo.
+
+```bash
+python3 -B flowsight_rag.py extract 4061 reports/pixels-local/rag/S4061.fsd
+```
+
+```text
+S4061 FSD1 verified
+```
+
+```bash
+python3 -B flowsight_space.py rebuild reports/pixels-local/rag/S4061.fsd reports/pixels-local/rag/S4061.png
+```
+
+```text
+EXACT sha256_wh_rgba=4f9c7d2fde136e03f4ef894345945700aba510b219441d455cf39ca9ddaf7f73
+```
+
+### Preparar otra copia del índice
+
+Entorno probado con Python 3.12, SQLite con FTS5 y los paquetes de `requirements-rag.txt`. El generador necesita además PyGObject con Rsvg 2.0 y los repositorios hermanos ISyVG, FlowGen y FLOW. La consulta de un índice ya creado prescinde del generador. Los pesos cuantizados de E5 y el tokenizador se descargan solo al ejecutar `fetch`, que verifica SHA-256. Puedes elegir otra carpeta mediante `FLOWSIGHT_RAG_MODEL`.
+
+```bash
+python3 -B flowsight_rag.py fetch
+```
+
+```text
+verified dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88 model_qint8_avx512_vnni.onnx
+verified 0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39 tokenizer.json
+```
+
+Se crean `reports/pixels-local/rag/spatial.sqlite` y `spatial.jsonl`. El primero contiene los paquetes FSD1 y tres vectores por escena. El segundo conserva las etiquetas, programas de las figuras, cámara, dimensiones y hashes. Ambos quedan fuera de Git. La ruta por defecto ya está ocupada en esta máquina. Para generar otro conjunto elige una ruta nueva con `--db` y fija `FLOWSIGHT_RAG_DB` a esa ruta al consultar o evaluar.
+
+```bash
+PYTHONPATH="../ISyVG:../FlowGen:../FLOW" OPENBLAS_NUM_THREADS=1 taskset -c 0-3 python3 -B bench/rag_dataset.py
+```
+
+```text
+built 10 pairs
+built 210 pairs
+built 410 pairs
+built 610 pairs
+built 810 pairs
+built 1010 pairs
+built 1210 pairs
+built 1410 pairs
+built 1610 pairs
+built 1810 pairs
+built 2010 pairs
+built 2210 pairs
+built 2410 pairs
+worlds [('dev', 500), ('test', 500), ('train', 4000)]
+integrity ok
+```
+
+### Medir la recuperación
+
+El evaluador comprueba que ningún RGBA se comparte entre particiones y que los resultados provienen de entrenamiento. Usa una escena por pareja de prueba y toma una de cada cuatro para texto y JPEG. Elige un archivo de salida libre.
+
+```bash
+OPENBLAS_NUM_THREADS=1 taskset -c 0-3 python3 -B bench/rag_eval.py --out reports/pixels-local/rag/verified.json
+```
+
+```text
+evaluated 1
+evaluated 41
+evaluated 81
+evaluated 121
+evaluated 161
+evaluated 201
+evaluated 241
+{"different_and_matched": 84, "different_shapes_and_colors": 86, "en_dense_n": 63, "en_dense_top1": 23, "en_dense_top5": 53, "en_hybrid_n": 63, "en_hybrid_top1": 63, "en_hybrid_top5": 63, "en_lexical_n": 63, "en_lexical_top1": 0, "en_lexical_top5": 0, "es_dense_n": 63, "es_dense_top1": 61, "es_dense_top5": 63, "es_hybrid_n": 63, "es_hybrid_top1": 63, "es_hybrid_top5": 63, "es_lexical_n": 63, "es_lexical_top1": 29, "es_lexical_top5": 63, "estimated_layout_n": 63, "estimated_layout_top1": 54, "estimated_layout_top5": 54, "image_n": 63, "image_top1": 56, "image_top5": 58, "invariant": 250, "structure_n": 250, "structure_top1": 245, "structure_top5": 249}
+```
+
+| Indicador | Cómo interpretarlo |
+|---|---|
+| `cosine` | Similitud de los vectores de texto E5 de 384 dimensiones. El ranking híbrido incorpora palabras y restricciones adicionales. |
+| `visual` | Similitud de color y posición en una cuadrícula y dos histogramas, 360 dimensiones. |
+| `structure` | Similitud geométrica de dos cajas, 12 componentes de dirección, proporción, distancia y solapamiento más 2 de profundidad relativa si está disponible. No es una probabilidad. |
+| `structure_top1` | Primer vecino con la misma clase de disposición, altura relativa y orden de profundidad a partir de geometría conocida. `different_and_matched` exige además que cambien forma y color en ambas posiciones. |
+| `estimated_layout_top1` | Coincidencia de disposición y altura al estimar las cajas desde JPEG, sin Z. |
+| `image_top1` | Aciertos en los dos colores ordenados desde JPEG. El descriptor se ajustó después de observar errores en esta serie. |
+| `es_hybrid_top1`, `en_hybrid_top1` | Forma y color del primer objeto en consultas con plantilla. Hay preguntas repetidas. |
+| `NO_MATCH` | Falta evidencia compatible. Revisa las cajas o simplifica la consulta. |
+| `DENY` | Revisa rutas, integridad, versión del índice, parámetros y archivos de destino. |
+
+**Trampas.** Las escenas contienen dos paneles planos de cuatro familias de formas y seis colores. Los ID incluyen ambos órdenes de profundidad. A veces la oclusión cambia la imagen. Las cajas originales incluyen partes ocultas que el detector de una foto puede perder. La invariancia a traslación y escala uniforme se aplica al vector de cajas, no al detector de regiones ni a rotaciones. La búsqueda escanea los vectores de entrenamiento en memoria. Las mediciones describen este conjunto sintético y no validan fotografías naturales.

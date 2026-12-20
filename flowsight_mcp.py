@@ -538,15 +538,20 @@ def flowsight_index_add(
 @mcp.tool(
     description=(
         'Read-only local RAG over synthetic RGB-D scenes with two colored shapes. '
-        'Provide a question, a local image_path or both. Retrieves by multilingual embeddings, '
-        'text and spatial color similarity. Cite S IDs and distinguish examples from observations. '
-        'Each example has a twin with identical pixels and reversed depth. Never infer actual '
+        'Provide a question and/or one reference: image_path, like_id (numeric S ID), or '
+        'boxes=[[x,y,w,h],[x,y,w,h]]. Uses multilingual text, spatial color and relational embeddings. '
+        'For pure layout similarity set structure_only=true with one reference and no text. '
+        'Cite S IDs and distinguish examples from observations. '
+        'Each example has an alternative with reversed depth. Occlusion may change pixels. Never infer actual '
         'depth from the retrieved labels. Does not index or upload the query image.'
     ),
 )
-def flowsight_recall(query: str = '', image_path: str = '', limit: int = 3, max_chars: int = 1800) -> str:
+def flowsight_recall(query: str = '', image_path: str = '', limit: int = 3, max_chars: int = 1800,
+                     boxes: list[list[float]] | None = None, like_id: int | None = None,
+                     structure_only: bool = False) -> str:
     try:
-        return frag.recall(query, image_path, limit, max_chars)
+        return frag.recall(query, image_path, limit, max_chars, boxes=boxes,
+                           like_id=like_id, structure_only=structure_only)
     except frag.ERRORS as e:
         return f'DENY {e}'
 
