@@ -103,3 +103,48 @@ def test_no_leak_to_proposals_or_repeated_photo(tmp_path, monkeypatch):
         == "same_image"
     )
     assert not visual.folder().exists()
+
+
+def test_proposal_recovery_is_not_selection(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "bench"))
+    from recurrent_eval import check, metrics, summary
+
+    regions = [[i * 12, 0, 10, 10] for i in range(10)]
+    hit = {
+        "label": "ave",
+        "box": regions[0],
+        "scene": False,
+        "rank_score": 0.6,
+        "id": 1,
+    }
+    photo = {
+        "id": 1,
+        "label": "ave",
+        "box": [30, 40, 20, 20],
+        "boxes": [[30, 40, 20, 20]],
+        "size": [120, 100],
+    }
+    base = {"regions": regions, "parts": {}, "linked": {}, "hits": [hit]}
+    trace = {
+        "changed": False,
+        "frames": [[20, 20, 50, 50]],
+        "global": [[0, 30, 10, 10]],
+        "proposals": [{"box": photo["box"]}],
+    }
+    result = base | {"recurrent": trace}
+    check(base, result)
+    row = metrics(photo, base, result)
+    assert row["expanded"] and row["matched_zoom"] and not row["matched_global"]
+    assert not row["original"] and not row["after"]
+    assert summary([row])["new_boxes"] == [1] and summary([row])["new_joint"] == []
+    trace.update(
+        changed=True, chosen=0, previous=regions[0], candidates=[{"index": 0, "id": 2}]
+    )
+    result["hits"] = [hit | {"box": photo["box"], "id": 2}]
+    check(base, result)
+    assert summary([metrics(photo, base, result)])["new_joint"] == [1]
+    result["hits"][0]["label"] = "gato"
+    with pytest.raises(ValueError, match="baseline drift"):
+        check(base, result)
