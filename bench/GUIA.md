@@ -1396,3 +1396,65 @@ python3 -B bench/recurrent_view.py "$D"
 Abre `$D/atencion.html` manteniendo las carpetas contiguas. Filtra por «Región válida nueva sin acierto», selecciona la foto y revela la anotación. Pulsa cualquier miniatura para comparar su ubicación. «Ver acercamiento» muestra el recorte de origen cuando la propuesta procede de un zoom.
 
 **Trampas** · Una búsqueda más amplia puede empeorar el resultado elegido. En el panel nuevo se ganó el elefante 15599 y se perdió el gato 14940. El modo recurrente es experimental. El selector por omisión sigue igual. Conserva los archivos `plan.json`, `raw.jsonl` y `report.json` fuera del repositorio y excluye los cuatro paneles usados de las futuras reservas. Cada ejecución requiere un directorio de salida nuevo.
+
+## Elegir una caja y verificar una hipótesis
+
+En `visual_recall`, usa una fotografía completa con `locator="multiscale"` y `selector="hypotheses"`. Necesitas la memoria multiescala con ejemplos por partes de la sección anterior. El modo habitual sigue siendo `auto`. Para una consulta sin etiqueta ni recorte, un ejemplo de argumentos es
+
+```json
+{"image_path":"/ruta/foto.jpg","locator":"multiscale","selector":"hypotheses"}
+```
+
+Lee `hits[0]` como propuesta y `hypotheses.verification` como estado. La propuesta sigue pendiente incluso si gana por mucho. El selector compara solamente cajas admitidas por los filtros de similitud y contraejemplos de la clase ganadora. Mantiene la etiqueta y su orden. `propose_only=true` sigue devolviendo solo las regiones iniciales.
+
+| Campo o motivo | Interpretación |
+|---|---|
+| `incumbent`, `challenger`, `chosen` | Índices dentro de `hypotheses.candidates`. Cada fila remite por `stage` e `index` a `regions` para guided o a `recurrent.proposals` para recurrent. |
+| `keep`, `tie` | Coincidencia o diferencia de hasta 0,05 entre los dos primeros candidatos. |
+| `no_contest`, `outside` | No hay suficientes cajas admisibles o falta la elegida inicialmente. Se conserva la salida anterior. |
+| `insufficient_gain`, `replace` | La calibración histórica aconseja conservar o cambiar. Los logits sirven para ordenar. La ganancia estimada mide aciertos netos por caso en esa celda, sin garantía individual. |
+
+El codificador agrupa las cajas de cada foto, usa 22 características y 12 unidades ocultas. En desarrollo se probaron diferentes regularizaciones y márgenes. La versión congelada agrupa los desacuerdos según la ventaja del codificador frente a la caja anterior (cortes en 0,5 y 1) y si subió la activación. Cada foto aporta como máximo una observación fuera de su pliegue. Se cambia con al menos 12 casos y (ganados − perdidos) / (casos + 2) superior a 0,05. Se eligieron las reglas viendo datos históricos. Recalibra antes de extrapolar a otras memorias o clases.
+
+### Repetir el ensayo con los archivos privados
+
+Desde la raíz de FlowSight, con los paneles históricos y planes COCO conservados, prepara una carpeta de salida nueva. El primer comando de Python recalcula los pesos con SciPy. El archivo de pesos que usa MCP permanece intacto. Los dos siguientes comandos descargan JPEG en memoria, comparan los selectores y guardan miniaturas WebP locales. Las anotaciones intervienen en la puntuación después de predecir.
+
+```bash
+umask 077
+S="$HOME/.local/share/flowsight"
+T="$S/parts-1220"
+G="$S/guided-1220"
+R="$S/recurrent-1220"
+E="$S/encoder-1220"
+D="$S/hypotheses-1220"
+export PYTHONPATH="$T/lib:$PWD/bench:$PWD"
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENCV_FOR_THREADS_NUM=2
+mkdir "$D"
+python3 -B bench/box_train.py "$R" "$D/retrained.json"
+cmp flowsight_box_encoder.json "$D/retrained.json"
+python3 -B bench/hypotheses_eval.py --prior "$T" --history "$G" --recurrent "$R" --plan "$E/plan2.json" --out "$D/2" --workers 3 --previews
+python3 -B bench/hypotheses_eval.py --prior "$T" --history "$G" --recurrent "$R" --plan "$E/plan3.json" --out "$D/complete3" --workers 3 --previews --exclude "$D/2"
+python3 -B bench/visual_quorum.py "$D/2" "$D/complete3" --out "$D/receipts.jsonl"
+python3 -B bench/hypotheses_view.py "$D/2" "$D/complete3" --out "$D/decisiones.html" --native "$D/vista.json" > "$D/stats.json"
+```
+
+Cambia `D` al repetir y omite `--native "$D/vista.json"` si no dispones de una segunda lectura. El archivo opcional asocia cada ID de foto con una lista de etiqueta, cajas enteras [x, y, ancho, alto] y nota. Abre el HTML sin conexión y activa las capas. Puedes añadir `#43610` a la URL local para inspeccionar el pájaro entre ramas.
+
+**Verificación por procedencia.** La función local `adjudicate` recibe un registro confiable separado de las observaciones. Vincula cada revisión al hash de los píxeles, la etiqueta, la caja exacta y la regla IoU. Dos métodos con procedencias declaradas disjuntas permiten `CORROBORATED`. Una oposición explícita produce `CONFLICT` incluso con mayoría favorable. Una sola fuente o una copia dejan `PENDING`. El comando de auditoría solo usa COCO y simula un segundo lector de esa misma fuente. Una anotación ausente jamás implica un rechazo. Estas pruebas no escriben lecciones. La independencia real y las copias ocultas requieren auditoría externa.
+
+### Resultado del 20 de diciembre de 2026
+
+| Selector sobre las mismas 200 fotos | Cambios de caja | Ganados | Perdidos | Clase correcta e IoU ≥ 0,50 |
+|---|---:|---:|---:|---:|
+| Recurrent-3 | 0 | 0 | 0 | 58 |
+| Codificador sin calibración, con desempate | 105 | 16 | 13 | 61 |
+| Hipótesis con calibración | 16 | 4 | 2 | 60 |
+
+Las dos reservas pasaron de 33 a 34 y de 25 a 26. La diferencia conjunta de +1 punto tiene intervalo bootstrap emparejado del 95 % de −1,5 a +3,5 puntos. Ambos retrocesos correspondieron a elefantes. Hubo 5 aciertos conjuntos en 77 fotos con objetos pequeños, igual que antes. El modo automático se conserva. El primer ajuste agotó 400 iteraciones. El límite de 2.400 permitió converger y repetir los pesos byte a byte.
+
+En la segunda reserva, dos procesos terminaron con código 143. El comando para la reserva completa de arriba describe una repetición limpia. En la corrida real se unieron las primeras 72 predicciones con las 28 restantes del mismo plan, sin recalibrar. El reintento intermedio reprodujo 60 salidas idénticas, salvo tiempos, y se excluyó del conteo. Conservar los archivos parciales y contrastar hashes antes de reunir lotes. El resultado esperado del control de copias con COCO es
+
+```json
+{"NO_OBJECT": 32, "PENDING": 168, "copied_control": 60}
+```
