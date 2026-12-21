@@ -1331,3 +1331,68 @@ Salida local, incluidos dos ejemplos históricos adicionales en `examples/raw.js
 Abre `$D/panels/visor.html` en un navegador. Mantén el HTML junto a las subcarpetas del experimento. Una reproducción con los tres paneles genera 300 casos. Alterna Parts-2 y Guiada, pulsa una propuesta y después un nodo. «Proyectar grafo» superpone el mapa a la fotografía. «Revelar anotación» muestra las referencias y la IoU. Los filtros de visualización no recalculan la inferencia.
 
 **Trampas** · Una caja nueva puede seguir siendo errónea. En COCO 5694 la superposición bajó de 0.437 a 0.276. Ninguna de las dos alcanzó 0.50. Consulta `scores.json` para detectar estos retrocesos. El panel llamado `fresh` ya está visto tras esta corrida. Excluye sus IDs y sus huellas para una futura validación. No publiques las previsualizaciones privadas junto al código.
+
+## Atención recurrente para buscar regiones nuevas
+
+```bash
+python3 -B -m pytest -q tests/test_recurrent.py tests/test_guided.py tests/test_multiscale.py tests/test_parts.py
+```
+
+**Regla de oro** · Envía la foto completa sin etiqueta ni recorte. Guarda por separado la cobertura de las diez propuestas iniciales, la cobertura ampliada y el acierto final de clase y caja. Una caja útil puede quedar sin elegir.
+
+Salida local del 20 de diciembre de 2026
+
+```text
+28 passed in 1.74s
+```
+
+### Probar por MCP
+
+En una instancia con la memoria privada preparada para Guided-2, llama a `visual_recall` con `locator="multiscale"` y `selector="recurrent"`. Usa `selector="guided"` para volver al comportamiento anterior. El selector predeterminado conserva su política.
+
+La búsqueda inicial se guarda en `regions`. La nueva pasada identifica hasta dos máximos separados y vuelve a calcular activaciones sobre los recortes a 448 × 448. Combina la plantilla de la clase predicha con el mapa que estima la presencia de objetos. Agrupa celdas vecinas a varios umbrales y convierte los extremos de cada caja a coordenadas de la foto. Sin una plantilla utilizable, todavía puede explorar con la señal general. La búsqueda termina después de esta pasada.
+
+| Campo | Cómo leerlo |
+|---|---|
+| `regions` | Lista inicial, independiente de la hipótesis. Con `propose_only=true` termina aquí. |
+| `recurrent.frames` | Hasta dos recortes en coordenadas originales. Cada caja usa x, y, ancho y alto en píxeles. |
+| `recurrent.proposals` | Hasta seis alternativas adicionales. La escala 0 corresponde a la foto entera y las escalas 1 y 2 a los recortes. |
+| `recurrent.candidates` | Cajas que pasaron los filtros de similitud y ejemplos negativos. El índice empieza en cero dentro de las propuestas adicionales. |
+| `recurrent.chosen` | Índice de la sustitución si se produjo. El primer resultado puede quedar fuera de las diez regiones iniciales. |
+| `replace` | Se conservó la etiqueta y cambió la caja. Comprueba el resultado antes de enseñarlo. |
+| `protected`, `tie`, `keep`, `veto` | Se conserva la caja por respaldo previo, empate, mejora insuficiente o falta de candidatos admisibles. |
+| `no_object`, `outside`, `same_image`, `small_image`, `no_proposals` | No hay una comparación válida. Consulta los datos de la primera búsqueda. |
+
+### Repetir la comparación
+
+Usa `T` para la carpeta privada de Parts-2 con su subcarpeta `experiment`, `G` para la corrida de Guided-2 con sus tres paneles originales y `D` para una carpeta privada nueva. Se requieren el modelo, las anotaciones de val2017 y acceso a las fotos COCO train2017. El plan `$D/new_plan.json` de esta corrida está incluido como `bench/recurrent_plan.json`. Para reproducirlo sustituye la ruta del argumento `--plan` por esa copia. El plan se obtuvo del fragmento 1 de [COCO en Hugging Face](https://huggingface.co/datasets/detection-datasets/coco/tree/cf0b22332314a937e9dc8a1957b21725430bb41d/data). Las imágenes se solicitan al almacén de [COCO](https://cocodataset.org/) según su ID. La opción `--previews` guarda copias WebP para el visor local.
+
+```bash
+for panel in fresh new reserve2; do
+  python3 -B bench/recurrent_eval.py --prior "$T" --history "$G" --plan "$D/new_plan.json" --panel "$panel" --out "$D/$panel" --previews --workers 3
+done
+```
+
+Última línea de cada evaluación. En orden aparecen el panel, la cobertura inicial y ampliada, los aciertos iniciales y finales, los ID ganados y los perdidos.
+
+```text
+fresh 63 82 31 34 [5259, 7498, 9262, 10077, 11948] [8066, 8549]
+new 58 68 37 37 [15599] [14940]
+reserve2 73 84 44 45 [1505, 2931, 4157, 6599] [977, 1311, 1350]
+```
+
+En este ensayo, `fresh` es el panel histórico con 37 fotos sin caja adecuada. `new` fue la reserva inédita de 100 fotos. Para comparar el efecto del acercamiento con el mismo número de propuestas, consulta `matched_global` y `matched_zoom` en cada `report.json`. Las dos opciones se truncan por foto al número de alternativas disponibles en ambas. En la reserva nueva dieron 66 y 67 respectivamente. La salida completa llegó a 68 con todas las alternativas, frente a 58 con las diez iniciales.
+
+### Inspeccionar las alternativas
+
+```bash
+python3 -B bench/recurrent_view.py "$D"
+```
+
+```text
+300 casos
+```
+
+Abre `$D/atencion.html` manteniendo las carpetas contiguas. Filtra por «Región válida nueva sin acierto», selecciona la foto y revela la anotación. Pulsa cualquier miniatura para comparar su ubicación. «Ver acercamiento» muestra el recorte de origen cuando la propuesta procede de un zoom.
+
+**Trampas** · Una búsqueda más amplia puede empeorar el resultado elegido. En el panel nuevo se ganó el elefante 15599 y se perdió el gato 14940. El modo recurrente es experimental. El selector por omisión sigue igual. Conserva los archivos `plan.json`, `raw.jsonl` y `report.json` fuera del repositorio y excluye los cuatro paneles usados de las futuras reservas. Cada ejecución requiere un directorio de salida nuevo.
