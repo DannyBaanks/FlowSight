@@ -25,12 +25,16 @@ def row(i, activation, coherence=0.2):
 
 
 def test_guided_controls():
-    rows = [row(0, 0.1), row(1, 0.1, 0.9)]
+    rows = [row(0, 0.1), row(1, 0.19, 0.9) | {"appearance": 0.24}]
     assert guided.choose(rows, 0)[:2] == (1, "replace")
+    assert guided.choose([rows[0], row(1, 0.8)], 0)[1] == "unconfirmed"
+    assert (
+        guided.choose([rows[0], rows[1] | {"activation": 0.11}], 0)[1] == "unconfirmed"
+    )
     for control in ("appearance", "shuffled"):
         assert guided.choose(rows, 0, control)[0] == 0
     assert guided.choose(rows, 3)[:2] == (3, "outside")
-    assert guided.choose(rows + [row(2, 0.1, 0.9)], 0)[0] == 0
+    assert guided.choose(rows + [rows[1] | {"index": 2}], 0)[0] == 0
     assert guided.choose([rows[0], rows[1] | {"support": 1}], 0)[0] == 0
     assert guided.choose([rows[0], row(1, 0.101)], 0)[0] == 0
 
@@ -52,7 +56,7 @@ def test_review_preserves_first_stage(monkeypatch):
 
     def measure(*args):
         assert args[-2] == candidates
-        return [row(0, 0), row(1, 0.45)]
+        return [row(0, 0), row(1, 0.45) | {"appearance": 0.25}]
 
     monkeypatch.setattr(guided, "measure", measure)
 
@@ -131,7 +135,7 @@ def test_paired_budget_and_counts(monkeypatch):
     regions = [[i * 10, 0, 10, 10] for i in range(10)]
     hit = {"label": "cat", "box": regions[0], "scene": False, "rank_score": 0.8}
     base = {"regions": regions, "hits": [hit]}
-    candidates = [row(0, 0.1), row(1, 0.8)]
+    candidates = [row(0, 0.1), row(1, 0.8) | {"appearance": 0.25}]
     trace = {"changed": True, "candidates": candidates, "previous": 0, "chosen": 1}
     result = base | {"guided": trace, "hits": [hit | {"box": regions[1]}]}
     paired(base, result)

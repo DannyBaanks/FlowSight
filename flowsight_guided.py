@@ -5,9 +5,11 @@ import numpy as np
 import flowsight_parts as parts
 from flowsight_selection import activation_overlap
 
-VERSION = "guided-1"
+VERSION = "guided-2"
 SHUFFLE_SEED = 1220
-MIN_GAIN = 0.06
+MIN_GAIN = 0.15
+MIN_ACTIVATION = 0.08
+MIN_APPEARANCE = 0.03
 
 
 def score(row, mode="guided"):
@@ -38,6 +40,14 @@ def choose(rows, previous, mode="guided"):
         return previous, "tie", gain
     if top["support"] < 4 or top["appearance"] < 0.1:
         return previous, "weak", gain
+    # A highly salient detail can outscore a complete object. Require
+    # independent support on the photo and inside the proposed crop.
+    old = by_id[previous]
+    if (
+        top["activation"] - old["activation"] < MIN_ACTIVATION
+        or top["appearance"] - old["appearance"] < MIN_APPEARANCE
+    ):
+        return previous, "unconfirmed", gain
     return top["index"], "replace", gain
 
 
