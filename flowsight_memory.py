@@ -21,6 +21,7 @@ from PIL import Image
 import flowsight_attention as attention
 import flowsight_coverage as coverage
 import flowsight_decision as decision
+import flowsight_guided as guided
 import flowsight_linked as linked
 import flowsight_multiscale as multiscale
 import flowsight_parts as parts
@@ -211,11 +212,14 @@ def locate(im, locator):
     return _locate(im, locator, fit)[:2]
 
 
-def encode(im, boxes):
+def encode(im, boxes, *, grids=None):
     vectors = []
     for i in range(0, len(boxes), 5):
         crops = [px._crop(im, b)[1] for b in boxes[i : i + 5]]
-        block = features(crops, 224).mean(axis=(2, 3))
+        maps = features(crops, 224)
+        if grids is not None:
+            grids.extend(maps)
+        block = maps.mean(axis=(2, 3))
         vectors.extend(
             block / np.maximum(np.linalg.norm(block, axis=1, keepdims=True), 1e-8)
         )
@@ -513,6 +517,7 @@ def recall(
     propose_only=False,
     locator="auto",
     selector="auto",
+    guided_details=False,
 ):
     if not 1 <= limit <= 10:
         raise ValueError("limit 1..10")
@@ -521,10 +526,20 @@ def recall(
     if propose_only and (box is not None or label):
         raise ValueError("blind proposals take only an image")
     sha, im = load(image_path, box)
-    if selector not in ("auto", "legacy", "context", "decision", "linked", "parts"):
+    if selector not in (
+        "auto",
+        "legacy",
+        "context",
+        "decision",
+        "linked",
+        "parts",
+        "guided",
+    ):
         raise ValueError(
-            "selector must be auto, legacy, context, decision, linked or parts"
+            "selector must be auto, legacy, context, decision, linked, parts or guided"
         )
+    if selector == "guided" and (locator != "multiscale" or label or box is not None):
+        raise ValueError("guided requires multiscale on an unlabeled full photo")
     if selector == "decision" and (locator != "coverage" or label or box is not None):
         raise ValueError("decision requires coverage on an unlabeled full photo")
     if propose_only:
@@ -544,11 +559,11 @@ def recall(
                 (VERSION, label, label, box is not None, LIMIT),
             ).fetchall()
         )
-        if selector in ("linked", "parts"):
+        if selector in ("linked", "parts", "guided"):
             if label:
                 raise ValueError("linked recall takes no label hint")
             links = linked.read(db, rows)
-            if selector == "parts":
+            if selector in ("parts", "guided"):
                 records = parts.read(db, rows)
         if selector == "decision":
             weights = decision.fitted(db)
@@ -571,7 +586,9 @@ def recall(
             b = json.loads(row["box"])
             if row["sha"] == sha and b not in boxes and len(boxes) < 20:
                 boxes.append(b)
-    vectors = encode(im, boxes)
+    # Reuse the ten original maps without an extra MobileNet pass.
+    grids = [] if selector == "guided" else None
+    vectors = encode(im, boxes, grids=grids) if grids is not None else encode(im, boxes)
     memory = np.frombuffer(b"".join(row["vector"] for row in rows), "<f4").reshape(
         len(rows), 1280
     )
@@ -583,7 +600,7 @@ def recall(
     # Keep the class ordering and its first-stage scores intact. The second
     # stage refines only the top object, never a scene or an explicit correction.
     if (
-        selector in ("context", "decision", "linked", "parts")
+        selector in ("context", "decision", "linked", "parts", "guided")
         and spatial is not None
         and not label
         and hits
@@ -608,7 +625,7 @@ def recall(
             "similarity": round(winner["similarity"], 4),
             "rank_score": top["rank_score"],
         }
-    if selector in ("linked", "parts"):
+    if selector in ("linked", "parts", "guided"):
         if any(r["sha"] == sha for r in rows):
             result["linked"] = {
                 "version": linked.POLICY,
@@ -628,7 +645,7 @@ def recall(
                 features,
                 provided=box is not None,
             )
-            if selector == "parts":
+            if selector in ("parts", "guided"):
                 ranked, result["parts"] = parts.review(
                     im,
                     records,
@@ -640,12 +657,24 @@ def recall(
                     alternatives,
                 )
             result["hits"] = ranked[:limit]
-        if selector == "parts" and "parts" not in result:
+        if selector in ("parts", "guided") and "parts" not in result:
             result["parts"] = {
                 "version": parts.POLICY,
                 "reason": "same_image",
                 "changed": False,
             }
+    if selector == "guided":
+        result["hits"], result["guided"] = guided.review(
+            result["hits"],
+            records,
+            im.size,
+            spatial,
+            grids,
+            regions,
+            alternatives,
+            result["parts"]["reason"] == "same_image",
+            guided_details,
+        )
     result["status"] = "HYPOTHESIS" if hits else "UNKNOWN"
     if blocked:
         result["counterexample"] = max(blocked, key=lambda x: x["similarity"])
