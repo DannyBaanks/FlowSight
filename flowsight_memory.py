@@ -26,6 +26,7 @@ import flowsight_linked as linked
 import flowsight_multiscale as multiscale
 import flowsight_parts as parts
 import flowsight_pixels as px
+import flowsight_recurrent as recurrent
 import flowsight_relations as rel
 import flowsight_selection as selection
 import flowsight_space as space
@@ -534,12 +535,15 @@ def recall(
         "linked",
         "parts",
         "guided",
+        "recurrent",
     ):
         raise ValueError(
-            "selector must be auto, legacy, context, decision, linked, parts or guided"
+            "selector must be auto, legacy, context, decision, linked, parts, guided or recurrent"
         )
-    if selector == "guided" and (locator != "multiscale" or label or box is not None):
-        raise ValueError("guided requires multiscale on an unlabeled full photo")
+    if selector in ("guided", "recurrent") and (
+        locator != "multiscale" or label or box is not None
+    ):
+        raise ValueError(f"{selector} requires multiscale on an unlabeled full photo")
     if selector == "decision" and (locator != "coverage" or label or box is not None):
         raise ValueError("decision requires coverage on an unlabeled full photo")
     if propose_only:
@@ -559,11 +563,11 @@ def recall(
                 (VERSION, label, label, box is not None, LIMIT),
             ).fetchall()
         )
-        if selector in ("linked", "parts", "guided"):
+        if selector in ("linked", "parts", "guided", "recurrent"):
             if label:
                 raise ValueError("linked recall takes no label hint")
             links = linked.read(db, rows)
-            if selector in ("parts", "guided"):
+            if selector in ("parts", "guided", "recurrent"):
                 records = parts.read(db, rows)
         if selector == "decision":
             weights = decision.fitted(db)
@@ -587,7 +591,7 @@ def recall(
             if row["sha"] == sha and b not in boxes and len(boxes) < 20:
                 boxes.append(b)
     # Reuse the ten original maps without an extra MobileNet pass.
-    grids = [] if selector == "guided" else None
+    grids = [] if selector in ("guided", "recurrent") else None
     vectors = encode(im, boxes, grids=grids) if grids is not None else encode(im, boxes)
     memory = np.frombuffer(b"".join(row["vector"] for row in rows), "<f4").reshape(
         len(rows), 1280
@@ -600,7 +604,7 @@ def recall(
     # Keep the class ordering and its first-stage scores intact. The second
     # stage refines only the top object, never a scene or an explicit correction.
     if (
-        selector in ("context", "decision", "linked", "parts", "guided")
+        selector in ("context", "decision", "linked", "parts", "guided", "recurrent")
         and spatial is not None
         and not label
         and hits
@@ -625,7 +629,7 @@ def recall(
             "similarity": round(winner["similarity"], 4),
             "rank_score": top["rank_score"],
         }
-    if selector in ("linked", "parts", "guided"):
+    if selector in ("linked", "parts", "guided", "recurrent"):
         if any(r["sha"] == sha for r in rows):
             result["linked"] = {
                 "version": linked.POLICY,
@@ -645,7 +649,7 @@ def recall(
                 features,
                 provided=box is not None,
             )
-            if selector in ("parts", "guided"):
+            if selector in ("parts", "guided", "recurrent"):
                 ranked, result["parts"] = parts.review(
                     im,
                     records,
@@ -657,13 +661,13 @@ def recall(
                     alternatives,
                 )
             result["hits"] = ranked[:limit]
-        if selector in ("parts", "guided") and "parts" not in result:
+        if selector in ("parts", "guided", "recurrent") and "parts" not in result:
             result["parts"] = {
                 "version": parts.POLICY,
                 "reason": "same_image",
                 "changed": False,
             }
-    if selector == "guided":
+    if selector in ("guided", "recurrent"):
         result["hits"], result["guided"] = guided.review(
             result["hits"],
             records,
@@ -674,6 +678,19 @@ def recall(
             alternatives,
             result["parts"]["reason"] == "same_image",
             guided_details,
+        )
+    if selector == "recurrent":
+
+        def evaluate(extra, name):
+            maps = []
+            extra_scores = np.clip(encode(im, extra, grids=maps) @ memory.T, -1, 1)
+            _, _, accepted = _candidates(
+                rows, sha, extra, full, extra_scores, name, used
+            )
+            return accepted.get(name, ([], {}))[1], maps
+
+        result["recurrent"] = recurrent.review(
+            im, result, records, spatial, fit[2][0], features, evaluate, guided_details
         )
     result["status"] = "HYPOTHESIS" if hits else "UNKNOWN"
     if blocked:
