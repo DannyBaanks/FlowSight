@@ -13,15 +13,15 @@ import flowsight_parts as parts
 
 
 def row(i, activation, coherence=0.2):
-    return dict(
-        index=i,
-        similarity=0.7,
-        activation=activation,
-        appearance=0.2,
-        coherence=coherence,
-        support=8,
-        shuffled=0.2,
-    )
+    return {
+        "index": i,
+        "similarity": 0.7,
+        "activation": activation,
+        "appearance": 0.2,
+        "coherence": coherence,
+        "support": 8,
+        "shuffled": 0.2,
+    }
 
 
 def test_guided_controls():
@@ -38,17 +38,17 @@ def test_guided_controls():
 def test_review_preserves_first_stage(monkeypatch):
     regions = [[i, 1, 20, 20] for i in range(3)]
     candidates = {
-        i: dict(
-            id=i,
-            label="bird",
-            box=regions[i],
-            similarity=0.7 + i / 100,
-            rank_score=0.77,
-            scene=False,
-        )
+        i: {
+            "id": i,
+            "label": "bird",
+            "box": regions[i],
+            "similarity": 0.7 + i / 100,
+            "rank_score": 0.77,
+            "scene": False,
+        }
         for i in (0, 1)
     }
-    hits = [candidates[0], dict(label="cat")]
+    hits = [candidates[0], {"label": "cat"}]
 
     def measure(*args):
         assert args[-2] == candidates
@@ -90,7 +90,7 @@ def test_veto_and_shuffle():
         grid(0),
         [grid(0), grid(0)],
         regions,
-        {1: dict(id=2, similarity=0.76)},
+        {1: {"id": 2, "similarity": 0.76}},
     )
     rows = guided.measure(*args, True)
     assert len(rows) == 1 and rows[0]["index"] == 1
@@ -120,3 +120,31 @@ def test_blind_mcp_only(tmp_path, monkeypatch):
     )
     assert proposal["hits"] == [] and "guided" not in proposal
     assert not visual.folder().exists()
+
+
+def test_paired_budget_and_counts(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "bench"))
+    from guided_eval import measure, paired, report
+
+    regions = [[i * 10, 0, 10, 10] for i in range(10)]
+    hit = {"label": "cat", "box": regions[0], "scene": False, "rank_score": 0.8}
+    base = {"regions": regions, "hits": [hit]}
+    candidates = [row(0, 0.1), row(1, 0.8)]
+    trace = {"changed": True, "candidates": candidates, "previous": 0, "chosen": 1}
+    result = base | {"guided": trace, "hits": [hit | {"box": regions[1]}]}
+    paired(base, result)
+    with pytest.raises(ValueError, match="label"):
+        paired(base, result | {"hits": [hit | {"label": "bird"}]})
+    with pytest.raises(ValueError, match="first stage"):
+        paired(base, result | {"regions": regions[::-1]})
+    entries = []
+    for idx, ref in enumerate([regions[1], regions[0], [0, 20, 10, 10]]):
+        p = {"id": idx, "box": ref, "boxes": [ref], "size": [100, 100], "label": "cat"}
+        entries.append(measure({"photo": p, "base": base, "result": result}))
+    summary = report(entries)
+    assert summary["available"] == summary["eligible"] == 2
+    assert summary["guided"]["gain"] == [0]
+    assert summary["guided"]["loss"] == [1]
+    assert summary["guided"]["joint"] == summary["parts"]["joint"] == 1
