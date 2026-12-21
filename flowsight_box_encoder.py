@@ -176,8 +176,12 @@ def decide(x, scores, old, calibration):
     }
 
 
-def review(result, size, alternatives, extras):
-    trace = {"version": VERSION, "changed": False, "verification": "PENDING"}
+def review(result, size, alternatives, extras, *, ranker=None):
+    trace = {
+        "version": ranker.VERSION if ranker else VERSION,
+        "changed": False,
+        "verification": "PENDING",
+    }
     rows = candidates(result)
     if len(rows) < 2:
         return trace | {"reason": "no_contest"}
@@ -192,10 +196,17 @@ def review(result, size, alternatives, extras):
     )
     if old is None:
         return trace | {"reason": "outside"}
-    params, calibration = model()
     x = features(rows, size)
-    scores = logits(x, params)
-    pick, decision = decide(x, scores, old, calibration)
+    if ranker:
+        scores, pick, decision = ranker.decide(x, hit["label"], old)
+        if scores is None:
+            return trace | decision
+        if pick != old:
+            trace["previous_hit"] = hit
+    else:
+        params, calibration = model()
+        scores = logits(x, params)
+        pick, decision = decide(x, scores, old, calibration)
     trace.update(
         decision,
         chosen=pick,

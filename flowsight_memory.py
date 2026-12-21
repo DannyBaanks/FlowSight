@@ -26,6 +26,7 @@ import flowsight_decision as decision
 import flowsight_guided as guided
 import flowsight_linked as linked
 import flowsight_multiscale as multiscale
+import flowsight_pairwise as pairwise
 import flowsight_parts as parts
 import flowsight_pixels as px
 import flowsight_recurrent as recurrent
@@ -537,7 +538,7 @@ def recall(
     if propose_only and (box is not None or label):
         raise ValueError("blind proposals take only an image")
     sha, im = load(image_path, box)
-    arbitrate = selector == "hypotheses"
+    arbitrate = selector if selector in ("hypotheses", "ranked") else None
     if arbitrate:
         selector = "recurrent"
     if selector not in (
@@ -551,13 +552,13 @@ def recall(
         "recurrent",
     ):
         raise ValueError(
-            "selector must be auto, legacy, context, decision, linked, parts, guided, recurrent or hypotheses"
+            "selector must be auto, legacy, context, decision, linked, parts, guided, recurrent, hypotheses or ranked"
         )
     if selector in ("guided", "recurrent") and (
         locator not in ("multiscale", "adaptive") or label or box is not None
     ):
         raise ValueError(
-            f"{'hypotheses' if arbitrate else selector} requires multiscale or adaptive on an unlabeled full photo"
+            f"{arbitrate or selector} requires multiscale or adaptive on an unlabeled full photo"
         )
     if selector == "decision" and (locator != "coverage" or label or box is not None):
         raise ValueError("decision requires coverage on an unlabeled full photo")
@@ -710,7 +711,13 @@ def recall(
             im, result, records, spatial, fit[2][0], features, evaluate, guided_details
         )
         if arbitrate:
-            result["hypotheses"] = encoder.review(result, im.size, alternatives, extras)
+            result[arbitrate] = encoder.review(
+                result,
+                im.size,
+                alternatives,
+                extras,
+                ranker=pairwise if arbitrate == "ranked" else None,
+            )
     result["status"] = "HYPOTHESIS" if hits else "UNKNOWN"
     if blocked:
         result["counterexample"] = max(blocked, key=lambda x: x["similarity"])
