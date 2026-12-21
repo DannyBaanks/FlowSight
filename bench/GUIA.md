@@ -1267,3 +1267,67 @@ parts {'both': {'name': [78, 100], 'region': [42, 100], 'joint': [40, 100]}, 'at
 **Cómo leerlo** · En la foto completa, `joint` exige etiqueta correcta y una caja con IoU de al menos 0.50. La columna `any10` comprueba si alguna de las diez propuestas alcanzó esa superposición antes de elegir. En la segunda reserva, 27 fotos carecían de una caja válida entre las diez. En otras 33 existía una caja válida y Parts-2 falló al elegir o identificar. Recuperó el reloj 3314. El ave 9695 siguió mal identificada.
 
 Por separado, se entregó el recorte anotado y se cubrió su tercio izquierdo con gris antes de extraer las activaciones. Los aciertos con y sin enlaces empataron bajo esta oclusión en ambos paneles. Un solo acierto adicional frente a Linked-2 en la segunda reserva no demuestra una mejora general. Mantén `selector="parts"` como experimento. Guarda `plan.json`, `fresh.jsonl` y `report.json` de cada corrida. Excluye ambos paneles en experimentos futuros mediante un archivo combinado de sus filas JSONL.
+
+## Segunda mirada guiada por la memoria de partes
+
+```bash
+python3 -B -m pytest -q tests/test_guided.py tests/test_parts.py tests/test_linked.py tests/test_visual_memory.py
+```
+
+**Regla de oro** · Entrega únicamente la foto completa. La segunda mirada conserva la clase predicha por Parts-2 y solo puede sustituir su caja por otra propuesta admisible de esa misma clase. La evaluación consulta la anotación después de decidir.
+
+Salida local del 20 de diciembre de 2026
+
+```text
+31 passed in 2.35s
+```
+
+### Probarlo en MCP
+
+En una instancia que apunte a una copia privada con el ajuste de atención, las vistas enlazadas y las máscaras de Parts-2, llama a `visual_recall` con `locator="multiscale"` y `selector="guided"`. Usa `selector="parts"` para comparar con la decisión anterior. El selector automático sigue igual. Para obtener exclusivamente las propuestas, usa `propose_only=true`.
+
+El campo `guided` contiene la decisión. Los índices `previous`, `chosen` e `index` empiezan en cero dentro de `regions`. En el visor se numeran de 1 a 10. Los valores de `rank_score` ordenan las etiquetas y se mantienen fijos. La similitud y el identificador de la lección corresponden al recorte elegido.
+
+| Motivo | Qué ocurrió |
+|---|---|
+| `replace` | Cambió la caja. Comprueba el resultado antes de enseñar una corrección. |
+| `keep`, `tie` | Se mantuvo la caja por puntuación, margen insuficiente o casi empate. |
+| `weak`, `unconfirmed` | La alternativa carecía de suficiente apoyo de partes o de confirmación en ambos mapas. |
+| `same_image` | Se respetó una corrección sobre la misma imagen. |
+| `no_object`, `outside`, `need_examples` | Falta un objeto, la decisión inicial queda fuera de las propuestas o faltan ejemplos de la clase. |
+
+**Lectura de las puntuaciones** · La señal global mide la coincidencia de la caja con las activaciones de la fotografía orientadas por la plantilla de clase. La señal local compara sus partes con las del recorte. Se reutilizan las activaciones de MobileNet calculadas en la primera pasada. La decisión combina media similitud, coincidencia global y apariencia local ponderada por la coherencia de los enlaces. La versión `guided-2` exige una ventaja total mayor que 0.15, una separación mayor que 0.01 del segundo lugar, cuatro nodos como mínimo, apariencia de al menos 0.10 y aumentos mínimos de 0.08 en atención y 0.03 en apariencia. Estos valores se eligieron sobre controles de desarrollo con predominio de gatos.
+
+### Repetir la evaluación en Linux
+
+Usa la carpeta privada de Parts-2 como `T` y una carpeta nueva como `D`. Se requieren los dos archivos `fresh.jsonl`, sus informes, la copia `experiment/memory.sqlite`, las anotaciones verificadas de val2017, el modelo y PyArrow. En esta corrida `$D/path.txt` contenía la ruta del fragmento Parquet verificado en RAM. Para repetir, sustituye el argumento de `--source` por una copia del mismo archivo o quita esa opción y su valor para descargarlo. `--viewer` conserva vistas WebP privadas junto a los resultados. Omítelo si solo necesitas las mediciones.
+
+```bash
+python3 -B bench/guided_eval.py --prior "$T" --source "$(cat "$D/path.txt")" --out "$D/panels" --viewer --workers 3
+```
+
+Última línea de cada panel, primero las reservas conocidas y al final la nueva
+
+```text
+reserve 24 {'joint': 25, 'mean_iou': 0.4466, 'swaps': 3, 'gain': [974], 'loss': [], 'delta_pp_bootstrap95': [0.0, 3.0]}
+reserve2 40 {'joint': 44, 'mean_iou': 0.506, 'swaps': 8, 'gain': [5437, 5755, 8320, 10867], 'loss': [], 'delta_pp_bootstrap95': [1.0, 8.0]}
+fresh 30 {'joint': 31, 'mean_iou': 0.4431, 'swaps': 9, 'gain': [8066], 'loss': [], 'delta_pp_bootstrap95': [0.0, 3.0]}
+```
+
+Los conjuntos se comparan dentro de cada panel. En el diagnóstico se recuperaron 4 de las 24 oportunidades de localizar un objeto ya identificado y se conservaron los 40 aciertos previos. En el panel nuevo se recuperó 1 y se conservaron los 30 anteriores. Los controles sin enlaces y con posiciones barajadas obtuvieron 29 y 30 aciertos en ese último panel. El intervalo bootstrap de 95 % para la diferencia de Guided-2 frente a Parts-2 en las fotos nuevas abarca de 0 a 3 puntos porcentuales. La generalización sigue pendiente.
+
+### Inspeccionar fotos y decisiones
+
+```bash
+python3 -B bench/guided_view.py "$D/panels"
+```
+
+Salida local, incluidos dos ejemplos históricos adicionales en `examples/raw.jsonl` y sus vistas previas
+
+```text
+302 casos
+```
+
+Abre `$D/panels/visor.html` en un navegador. Mantén el HTML junto a las subcarpetas del experimento. Una reproducción con los tres paneles genera 300 casos. Alterna Parts-2 y Guiada, pulsa una propuesta y después un nodo. «Proyectar grafo» superpone el mapa a la fotografía. «Revelar anotación» muestra las referencias y la IoU. Los filtros de visualización no recalculan la inferencia.
+
+**Trampas** · Una caja nueva puede seguir siendo errónea. En COCO 5694 la superposición bajó de 0.437 a 0.276. Ninguna de las dos alcanzó 0.50. Consulta `scores.json` para detectar estos retrocesos. El panel llamado `fresh` ya está visto tras esta corrida. Excluye sus IDs y sus huellas para una futura validación. No publiques las previsualizaciones privadas junto al código.
