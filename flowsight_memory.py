@@ -19,6 +19,7 @@ import numpy as np
 from PIL import Image
 
 import flowsight_attention as attention
+import flowsight_box_encoder as encoder
 import flowsight_coverage as coverage
 import flowsight_decision as decision
 import flowsight_guided as guided
@@ -527,6 +528,9 @@ def recall(
     if propose_only and (box is not None or label):
         raise ValueError("blind proposals take only an image")
     sha, im = load(image_path, box)
+    arbitrate = selector == "hypotheses"
+    if arbitrate:
+        selector = "recurrent"
     if selector not in (
         "auto",
         "legacy",
@@ -538,12 +542,14 @@ def recall(
         "recurrent",
     ):
         raise ValueError(
-            "selector must be auto, legacy, context, decision, linked, parts, guided or recurrent"
+            "selector must be auto, legacy, context, decision, linked, parts, guided, recurrent or hypotheses"
         )
     if selector in ("guided", "recurrent") and (
         locator != "multiscale" or label or box is not None
     ):
-        raise ValueError(f"{selector} requires multiscale on an unlabeled full photo")
+        raise ValueError(
+            f"{'hypotheses' if arbitrate else selector} requires multiscale on an unlabeled full photo"
+        )
     if selector == "decision" and (locator != "coverage" or label or box is not None):
         raise ValueError("decision requires coverage on an unlabeled full photo")
     if propose_only:
@@ -680,6 +686,7 @@ def recall(
             guided_details,
         )
     if selector == "recurrent":
+        extras = {}
 
         def evaluate(extra, name):
             maps = []
@@ -687,11 +694,14 @@ def recall(
             _, _, accepted = _candidates(
                 rows, sha, extra, full, extra_scores, name, used
             )
-            return accepted.get(name, ([], {}))[1], maps
+            extras.update(accepted.get(name, ([], {}))[1])
+            return extras, maps
 
         result["recurrent"] = recurrent.review(
             im, result, records, spatial, fit[2][0], features, evaluate, guided_details
         )
+        if arbitrate:
+            result["hypotheses"] = encoder.review(result, im.size, alternatives, extras)
     result["status"] = "HYPOTHESIS" if hits else "UNKNOWN"
     if blocked:
         result["counterexample"] = max(blocked, key=lambda x: x["similarity"])
