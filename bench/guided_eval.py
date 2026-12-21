@@ -3,13 +3,16 @@
 import argparse
 import asyncio
 import json
+import multiprocessing
 import os
 import resource
 import sqlite3
 import sys
 import time
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import closing
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -182,7 +185,7 @@ def write(path, obj):
         save(fp, obj)
 
 
-async def predict(path, call, check_mcp):
+def predict(path):
     # No access to labels, reference boxes, filenames or error groups.
     begin = time.perf_counter()
     base = visual.recall(path, selector="parts", locator="multiscale")
@@ -192,22 +195,43 @@ async def predict(path, call, check_mcp):
     )
     end = time.perf_counter()
     paired(base, result)
-    if check_mcp:
-        actual = await call(
-            "recall", image_path=path, selector="guided", locator="multiscale"
-        )
-        if (
-            actual["hits"] != result["hits"]
-            or actual["regions"] != result["regions"]
-            or actual["guided"]["reason"] != result["guided"]["reason"]
-        ):
-            raise ValueError("MCP disagreement")
     return {
         "base": base,
         "result": result,
         "seconds": [middle - begin, end - middle],
-        "mcp": check_mcp,
+        "worker_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
     }
+
+
+def infer(raw):
+    with pixels(raw) as path:
+        return predict(path)
+
+
+async def predict_panel(stream, pool, call):
+    # Bound in-flight JPEGs and preserve the order of the source manifest.
+    first = True
+    while batch := list(islice(stream, 6)):
+        tasks = [pool.submit(infer, data) for _, data in batch]
+        for (photo, data), task in zip(batch, tasks, strict=True):
+            prediction = await asyncio.wrap_future(task)
+            if first:
+                result = prediction["result"]
+                with pixels(data) as path:
+                    actual = await call(
+                        "recall",
+                        image_path=path,
+                        selector="guided",
+                        locator="multiscale",
+                    )
+                if (
+                    actual["hits"] != result["hits"]
+                    or actual["regions"] != result["regions"]
+                    or actual["guided"]["reason"] != result["guided"]["reason"]
+                ):
+                    raise ValueError("MCP disagreement")
+            yield photo, data, prediction | {"mcp": first}
+            first = False
 
 
 def check_pixels(im, p, seen):
@@ -225,7 +249,7 @@ def check_pixels(im, p, seen):
     seen.update(hashes)
 
 
-async def run(args):
+async def run(args, pool):
     import pyarrow.parquet as pq
 
     os.umask(0o077)
@@ -270,8 +294,11 @@ async def run(args):
                 path = folder / "raw.jsonl"
                 ids = set()
                 times = []
+                peak = 0
                 with path.open("x") as log:
-                    for p, data in images(shard, plan):
+                    async for p, data, prediction in predict_panel(
+                        images(shard, plan), pool, call
+                    ):
                         key = p["id"]
                         if key in ids:
                             raise ValueError("repeated ID")
@@ -286,13 +313,13 @@ async def run(args):
                                     or digest(data) != prior_entry["sha256"]
                                 ):
                                     raise ValueError("original changed")
-                            prediction = await predict(image_path, call, len(ids) == 1)
                         if (
                             name == "reserve2"
                             and prediction["base"] != panels[name][key]["parts"]
                         ):
                             raise ValueError("historical Parts-2 drift")
                         times.append(prediction["seconds"])
+                        peak = max(peak, prediction["worker_kib"])
                         save(
                             log,
                             dict(
@@ -311,6 +338,7 @@ async def run(args):
                     raw=digest(path.read_bytes()),
                     finished=utc(),
                     median_ms=np.round(np.median(times, axis=0) * 1000, 2).tolist(),
+                    max_worker_kib=peak,
                     maxrss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                 )
                 write(folder / "scores.json", rows)
@@ -326,4 +354,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "--viewer", action="store_true", help="Save private WebP previews"
     )
-    asyncio.run(run(parser.parse_args()))
+    parser.add_argument("--workers", type=int, choices=range(1, 5), default=1)
+    args = parser.parse_args()
+    os.environ["FLOWSIGHT_VISUAL_DIR"] = str((args.prior / "experiment").resolve())
+    with ProcessPoolExecutor(
+        args.workers, mp_context=multiprocessing.get_context("spawn")
+    ) as pool:
+        asyncio.run(run(args, pool))
