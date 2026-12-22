@@ -1458,3 +1458,73 @@ En la segunda reserva, dos procesos terminaron con código 143. El comando para 
 ```json
 {"NO_OBJECT": 32, "PENDING": 168, "copied_control": 60}
 ```
+
+## 21 de diciembre de 2026 · Elegir entre cajas de la misma foto
+
+Usa `visual_recall` con una foto completa y la memoria multiescala de las secciones anteriores. La opción experimental `ranked` reutiliza las propuestas de Recurrent-3 y la etiqueta ya predicha. Para volver al comportamiento habitual, omite `selector` o usa `auto`.
+
+```json
+{"image_path":"/ruta/foto.jpg","locator":"multiscale","selector":"ranked"}
+```
+
+* La respuesta conserva el orden de clases y `rank_score`. Consulta `hits[0].box` en píxeles `[x, y, ancho, alto]`. Cuando hay cambio, `ranked.previous_hit` guarda la propuesta anterior. Con una memoria vacía puedes recibir `UNKNOWN`. Con `propose_only=true` se devuelven las regiones iniciales.
+* `ranked.candidates` enumera cajas que superaron los filtros de la memoria. Cada fila apunta a `regions` o a `recurrent.proposals` mediante `stage` e `index`. Los índices `incumbent`, `challenger` y `chosen` se refieren a esa lista. El campo `logit` expresa una preferencia relativa. La ventaja sobre la caja inicial debe superar 1 y la distancia al segundo puesto debe superar 0,05.
+* `unsupported_label` conserva la caja de una clase sin entrenamiento. El ajuste cubre avión, hidrante, ave, gato, elefante, cebra, reloj y oso de peluche. `ranked.verification` sigue en `PENDING`. Una consulta deja intactas las lecciones de la memoria.
+
+### Cómo se obtuvo la regla
+
+En 500 fotos históricas de cinco paneles, 346 tenían al menos dos candidatas y la etiqueta objetivo correcta. Se normalizaron 5.462 cajas. En 310 fotos había tanto aciertos como fallos de localización. Cada una recibió el mismo peso al entrenar con 11.258 pares. Una caja acierta si alcanza IoU ≥ 0,50 con alguna anotación de la clase objetivo. El modelo ajusta 22 coeficientes compartidos y 22 adicionales por clase sobre similitud, partes, atención y geometría. Solo utiliza la etiqueta predicha en la consulta.
+
+La comparación por paneles de desarrollo ayudó a elegir la regla y el margen. El resultado de 174 a 196 aciertos en los casos evaluables incluye esa selección. Las dos reservas nuevas se analizaron después de congelar los pesos. Para este experimento se usó `multiscale`. El rendimiento con `adaptive` queda por medir.
+
+### Repetir en una carpeta privada nueva
+
+Desde la raíz de FlowSight, usa la misma copia privada de la memoria y las trazas históricas. Para usar el selector ya entrenado bastan los pesos distribuidos junto al código y la memoria compatible. Los planes públicos [7](pairwise_plan7.json) y [8](pairwise_plan8.json) contienen identificadores y anotaciones de [COCO train2017](https://cocodataset.org/#termsofuse), seleccionados en los fragmentos 7 y 8 de [esta revisión](https://huggingface.co/datasets/detection-datasets/coco/tree/cf0b22332314a937e9dc8a1957b21725430bb41d/data) por turnos entre clases y tamaños. Cada foto tiene una clase objetivo. En escenas con varias clases, identificar otra puede contar como fallo.
+
+```bash
+set -eu
+umask 077
+S="$HOME/.local/share/flowsight"
+T="$S/parts-1220"
+G="$S/guided-1220"
+R="$S/recurrent-1220"
+H="$S/hypotheses-1220"
+D="$(mktemp -d "$S/ranked.XXXXXXXX")"
+export PYTHONPATH="$T/lib:$PWD/bench:$PWD"
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENCV_FOR_THREADS_NUM=2
+python3 -B bench/pairwise_train.py "$R" "$H" "$D/retrained.json"
+cmp flowsight_pairwise.json "$D/retrained.json"
+extra=()
+for n in 7 8; do
+  python3 -B bench/pairwise_eval.py --prior "$T" --history "$G" \
+    --recurrent "$R" --hypotheses "$H" --plan "bench/pairwise_plan$n.json" \
+    --out "$D/panel$n" --workers 3 "${extra[@]}"
+  extra=(--exclude "$D/panel$n")
+done
+python3 -B bench/pairwise_report.py "$D/panel7" "$D/panel8" \
+  --out "$D/visor.html" > "$D/resumen.json"
+printf '%s\n' "$D/visor.html"
+```
+
+El evaluador descarga los JPEG en memoria en lotes de diez. Guarda predicciones, IDs, hashes, anotaciones y tiempos. El visor muestra las cajas sin conexión. Activa **Ver fotos originales en línea** para cargar el JPEG correspondiente desde Amazon S3. La capa **Mejor admisible** usa las anotaciones después de la predicción y permite distinguir un error del selector de una búsqueda que nunca encontró el objeto. Usa los filtros de aciertos recuperados y perdidos para auditar ambos sentidos.
+
+### Resultados en las dos reservas
+
+| Panel | Fotos | Recurrent-3 | Hypotheses | Ranked | Ganados frente a Recurrent-3 | Perdidos |
+|---|---:|---:|---:|---:|---:|---:|
+| 7 | 100 | 28 | 29 | 31 | 4 | 1 |
+| 8 | 100 | 25 | 25 | 27 | 3 | 1 |
+| Total | 200 | 53 | 54 | 58 | 7 | 2 |
+| Subconjunto de objetos pequeños | 77 | 4 | 4 | 3 | 0 | 1 |
+
+Con IoU ≥ 0,50, Ranked cambió 26 decisiones frente a Recurrent-3. La diferencia fue de +2,5 puntos porcentuales con intervalo bootstrap emparejado del 95 % de −0,5 a +5,5. Frente a Hypotheses ganó 9, perdió 5 y terminó +2 puntos por encima, con intervalo de −1,5 a +5,5. Los dos intervalos incluyen cero. Al exigir IoU ≥ 0,75, Recurrent-3 obtuvo 17 aciertos y Ranked 16. Se mantiene el selector habitual.
+
+De las 200 fotografías, la etiqueta objetivo quedó primera en 126. En 17 de esas 126 faltó una propuesta con solapamiento suficiente. En las otras 109 había al menos una caja correcta admisible. Ranked eligió bien en 58 y dejó escapar 51. En el subconjunto pequeño, definido por un área del objeto mayor de la clase objetivo de hasta el 2 % de la foto, la etiqueta acertó en 23 de 77 y hubo una caja correcta con la etiqueta acertada en 14.
+
+Una prueba de signos exacta sobre las fotos donde cambió el resultado da p = 0,18 frente a Recurrent-3 (7 ganadas y 2 perdidas) y p = 0,42 frente a Hypotheses (9 y 5). Este análisis, igual que el siguiente, se hizo con las predicciones ya cerradas.
+
+En 6 de los 26 cambios, Ranked multiplicó el área de la caja por más de cuatro. Ese grupo reúne 2 recuperaciones (COCO 103582 y 116622) y 1 pérdida (COCO 104345). Bloquear esas ampliaciones habría evitado la pérdida, pero también habría eliminado las dos recuperaciones. Los 16 cambios con área entre la cuarta parte y cuatro veces la original sumaron 5 recuperaciones y 1 pérdida. Las 4 reducciones grandes no cambiaron ningún acierto. Por eso no se añade un tope de ampliación.
+
+El selector es ligero. Con las propuestas ya calculadas, en las 89 fotos del panel 7 donde podía actuar, calcular las señales y elegir la caja tomó entre 0,50 y 0,68 ms de mediana en cinco repeticiones, con un p95 de hasta 3,9 ms. Leer la foto sigue siendo la parte costosa, entre 1,4 y 1,8 s por foto en los dos paneles.
+
+Para revisar ejemplos en el visor, filtra por **Recuperados** y gato. En COCO 103582, el cambio de la cabeza al cuerpo subió el IoU de 0,13 a 0,63. En **Perdidos** y avión, COCO 104345 muestra el riesgo de ampliar demasiado una caja precisa. El IoU cayó de 0,85 a 0,04. Ambos paneles quedan identificados como evaluados para futuros experimentos.
