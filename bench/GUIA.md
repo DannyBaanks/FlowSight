@@ -1594,3 +1594,60 @@ Se intentó devolver una caja por cada objeto de la clase predicha, además de l
 * **Ajustar también las candidatas extra.** Aplicar `edges` a las tres primeras extra sube las que coinciden de 149 a 205. Con una regla validada igual que antes, se añaden 35 objetos con 29 errores: la cobertura pasa del 27,2 % al 31,4 %, pero la mitad de las cajas extra no corresponde a un objeto. Cuesta alrededor de 1 s más por foto.
 
 El cuello de botella es verificar si una caja contiene un objeto completo de la clase, no proponerla. Los scripts de estas pruebas quedaron en la carpeta privada `instances-1222` y no se publican porque no producen una opción utilizable.
+
+## 22 de diciembre de 2026 · Verificar que la caja contiene un objeto completo
+
+La opción experimental `verify` ejecuta `ranked`, puede cambiar a otra caja admisible que un verificador considere un objeto completo y después aplica `edges`. No cambia la etiqueta, el orden de clases ni las regiones.
+
+```json
+{"image_path":"/ruta/foto.jpg","locator":"multiscale","selector":"verify"}
+```
+
+* `verify.previous` guarda la caja de `ranked`, `verify.box` la elegida antes de `edges` y `edges.previous` coincide con ella. `verify.probability` y `verify.previous_probability` son probabilidades del verificador, no detecciones. `verify.verification` sigue en `PENDING`.
+* El verificador describe cada caja con dos vectores de MobileNet: el recorte y un contexto un 50 % mayor por cada lado. Tiene una regresión logística por clase. La regla suma a esa probabilidad 0,05 veces la puntuación de `ranked` y solo cambia la caja si otra la supera por más de 0,2.
+
+### Cómo se entrenó
+
+Se usaron los fragmentos 11 a 14 de COCO train2017, que ningún panel había usado: 2.052 fotos y 16.035 cajas. Los positivos son las cajas de COCO de las ocho clases y una variante desplazada como mucho un 8 % (IoU ≥ 0,75). Los negativos son partes del objeto, cajas desplazadas, cajas ampliadas entre 2,2 y 2,8 veces, uniones de dos objetos y fondo, todos con IoU < 0,4 frente a cualquier objeto de la clase. Entrenando con dos fragmentos y probando con los otros dos, el AUC fue de 0,93. El más difícil fue distinguir la unión de dos objetos (0,84). La penalización L2 de 3·10⁻⁵ se eligió así. El ajuste final es reproducible byte a byte.
+
+La regla de cambio se eligió en las 472 fotos de los siete paneles de desarrollo, sobre las candidatas que ya produce FlowSight. Allí, el verificador separó cajas correctas (IoU ≥ 0,50) de incorrectas (< 0,30) con AUC 0,90. La regla elegida pasaba 78 fallos a aciertos y 10 aciertos a fallos.
+
+### Resultados en dos reservas nuevas
+
+Los planes [15](verify_plan15.json) y [16](verify_plan16.json) salen de los fragmentos 15 y 16 con la misma selección. Excluyen todos los paneles anteriores, del 2 al 10. Pesos, regla, memoria y código quedaron fijados antes de evaluarlos. Cada foto se evaluó con `edges` y con `verify`.
+
+| Panel | Fotos | Ranked | Edges | Verify sin edges | Verify |
+|---|---:|---:|---:|---:|---:|
+| 15 | 100 | 34 | 35 | 39 | 38 |
+| 16 | 100 | 31 | 36 | 37 | 39 |
+| Total | 200 | 65 | 71 | 76 | 77 |
+
+El verificador cambió la caja en 44 fotos. Frente a `ranked`, el cambio por sí solo ganó 11 aciertos y no perdió ninguno (intervalo bootstrap emparejado del 95 % de +2,5 a +9,0 puntos; prueba de signos p = 0,001). En esos 44 cambios, el IoU subió en 30 y bajó en 11. Frente a `edges`, la cadena completa ganó 6 y no perdió ninguno (+1,0 a +5,5 puntos; p = 0,03). Frente a `ranked`, ganó 21 y perdió 9. Con IoU ≥ 0,75 la diferencia no es clara: 14 con `edges` y 16 con `verify`. En las fotos con etiqueta correcta, el IoU medio pasó de 0,482 con `ranked` a 0,545. En los objetos pequeños (84 fotos) los aciertos pasaron de 7 a 12. La mediana por foto subió de 1,5 s con `edges` a 2,1 s.
+
+Los cambios típicos son encontrar el objeto real cuando la caja de `ranked` cubría una zona grande: el avión sobre la autopista en COCO 244246 (IoU 0,03 → 0,51), el hidrante entre barriles en COCO 236246 (0,34 → 0,60) o el reloj de la torre en COCO 219329 (0,50 → 0,70).
+
+### Repetir
+
+```bash
+set -eu
+umask 077
+S="$HOME/.local/share/flowsight"
+T="$S/parts-1220"; G="$S/guided-1220"; R="$S/recurrent-1220"; H="$S/hypotheses-1220"
+D="$(mktemp -d "$S/verify.XXXXXXXX")"
+export FLOWSIGHT_VISUAL_DIR="$T/experiment" PYTHONPATH="$T/lib:$PWD/bench:$PWD"
+# rows11..14.jsonl: fotos de esas ocho clases en los fragmentos 11 a 14 (identificador, tamaño y cajas de COCO)
+python3 -B bench/verify_collect.py --rows "$D/rows11.jsonl" "$D/rows12.jsonl" --out "$D/train_a.npz"
+python3 -B bench/verify_collect.py --rows "$D/rows13.jsonl" "$D/rows14.jsonl" --out "$D/train_b.npz"
+python3 -B bench/verify_train.py --data "$D/train_a.npz" "$D/train_b.npz" --check
+python3 -B bench/verify_train.py --data "$D/train_a.npz" "$D/train_b.npz" --out "$D/retrained.json" --l2 3e-5
+cmp flowsight_verify.json "$D/retrained.json"
+extra=(--exclude "$S/rank-1221/panel7" --exclude "$S/rank-1221/panel8" \
+       --exclude "$S/edges-1222/panel9" --exclude "$S/edges-1222/panel10")
+for n in 15 16; do
+  python3 -B bench/verify_eval.py --prior "$T" --history "$G" --recurrent "$R" \
+    --hypotheses "$H" --plan "bench/verify_plan$n.json" --out "$D/panel$n" --workers 3 "${extra[@]}"
+  extra+=(--exclude "$D/panel$n")
+done
+```
+
+Los paneles 15 y 16 quedan identificados como evaluados para futuros experimentos. Este verificador abre de nuevo la idea de varias instancias, porque ahora hay una señal para descartar cajas que no son un objeto completo. Esa prueba queda pendiente.
