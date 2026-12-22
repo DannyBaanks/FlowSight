@@ -23,6 +23,7 @@ import flowsight_attention as attention
 import flowsight_box_encoder as encoder
 import flowsight_coverage as coverage
 import flowsight_decision as decision
+import flowsight_edges as edges
 import flowsight_guided as guided
 import flowsight_linked as linked
 import flowsight_multiscale as multiscale
@@ -538,7 +539,10 @@ def recall(
     if propose_only and (box is not None or label):
         raise ValueError("blind proposals take only an image")
     sha, im = load(image_path, box)
-    arbitrate = selector if selector in ("hypotheses", "ranked") else None
+    arbitrate = selector if selector in ("hypotheses", "ranked", "edges") else None
+    refine_edges = arbitrate == "edges"
+    if refine_edges:
+        arbitrate = "ranked"
     if arbitrate:
         selector = "recurrent"
     if selector not in (
@@ -552,13 +556,13 @@ def recall(
         "recurrent",
     ):
         raise ValueError(
-            "selector must be auto, legacy, context, decision, linked, parts, guided, recurrent, hypotheses or ranked"
+            "selector must be auto, legacy, context, decision, linked, parts, guided, recurrent, hypotheses, ranked or edges"
         )
     if selector in ("guided", "recurrent") and (
         locator not in ("multiscale", "adaptive") or label or box is not None
     ):
         raise ValueError(
-            f"{arbitrate or selector} requires multiscale or adaptive on an unlabeled full photo"
+            f"{'edges' if refine_edges else arbitrate or selector} requires multiscale or adaptive on an unlabeled full photo"
         )
     if selector == "decision" and (locator != "coverage" or label or box is not None):
         raise ValueError("decision requires coverage on an unlabeled full photo")
@@ -718,6 +722,21 @@ def recall(
                 extras,
                 ranker=pairwise if arbitrate == "ranked" else None,
             )
+        if refine_edges:
+            top = result["hits"][0] if result["hits"] else None
+            if top is None or top["scene"] or top["same_image"]:
+                result["edges"] = {
+                    "version": edges.VERSION,
+                    "changed": False,
+                    "reason": "no_object",
+                    "verification": "PENDING",
+                }
+            else:
+                new, result["edges"] = edges.refine(
+                    im, top["box"], top["label"], rows, memory, encode, features
+                )
+                if result["edges"]["changed"]:
+                    result["hits"][0] = top | {"box": new}
     result["status"] = "HYPOTHESIS" if hits else "UNKNOWN"
     if blocked:
         result["counterexample"] = max(blocked, key=lambda x: x["similarity"])

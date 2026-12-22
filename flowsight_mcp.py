@@ -687,6 +687,8 @@ def visual_teach(image_path: str, label: str, box: list[int] | None = None,
     'memory-guided proposals in recurrent.proposals. A hit may use one of those boxes. '
     'Experimental selector=ranked compares Recurrent-3 boxes within the predicted class. '
     'Its margin is a preference score. Unsupported classes keep the original box. '
+    'Experimental selector=edges runs ranked and then moves each side of the top object box '
+    'with a frozen rule over class similarity and a context heat map; see edges.previous. '
     'Experimental selector=hypotheses with multiscale reconsiders the top box using a frozen '
     'COCO calibration. Its choice is still an unverified hypothesis. '
     'Experimental selector=guided with locator=multiscale rechecks the box of the Parts-2 prediction without changing its label. '
@@ -697,7 +699,7 @@ def visual_teach(image_path: str, label: str, box: list[int] | None = None,
 def visual_recall(image_path: str, box: list[int] | None = None,
                   limit: int = 3, propose_only: bool = False,
                   locator: Literal['auto','baseline','learned','grid','coverage','multiscale','adaptive'] = 'auto',
-                  selector: Literal['auto','legacy','context','decision','linked','parts','guided','recurrent','hypotheses','ranked'] = 'auto') -> str:
+                  selector: Literal['auto','legacy','context','decision','linked','parts','guided','recurrent','hypotheses','ranked','edges'] = 'auto') -> str:
     return _visual_call(fmem.recall, image_path, box, limit, propose_only=propose_only, locator=locator, selector=selector)
 
 

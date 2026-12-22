@@ -1528,3 +1528,58 @@ En 6 de los 26 cambios, Ranked multiplicó el área de la caja por más de cuatr
 El selector es ligero. Con las propuestas ya calculadas, en las 89 fotos del panel 7 donde podía actuar, calcular las señales y elegir la caja tomó entre 0,50 y 0,68 ms de mediana en cinco repeticiones, con un p95 de hasta 3,9 ms. Leer la foto sigue siendo la parte costosa, entre 1,4 y 1,8 s por foto en los dos paneles.
 
 Para revisar ejemplos en el visor, filtra por **Recuperados** y gato. En COCO 103582, el cambio de la cabeza al cuerpo subió el IoU de 0,13 a 0,63. En **Perdidos** y avión, COCO 104345 muestra el riesgo de ampliar demasiado una caja precisa. El IoU cayó de 0,85 a 0,04. Ambos paneles quedan identificados como evaluados para futuros experimentos.
+
+## 22 de diciembre de 2026 · Ajustar los bordes de la caja
+
+La opción experimental `edges` ejecuta `ranked` y después mueve los lados de la caja del objeto principal. No cambia la etiqueta, el orden de clases ni las regiones. Para volver al comportamiento habitual, omite `selector` o usa `auto`.
+
+```json
+{"image_path":"/ruta/foto.jpg","locator":"multiscale","selector":"edges"}
+```
+
+* `edges.previous` guarda la caja de `ranked` y `edges.box` la nueva. `edges.moves` indica qué lados se movieron y en qué fracción del ancho o del alto (negativo encoge, positivo amplía). `edges.verification` sigue en `PENDING`.
+* Cada lado prueba cinco movimientos (−30 %, −15 %, +15 %, +30 % y +60 %). Cada caja movida se codifica con el mismo MobileNet y se compara solo con las lecciones de la clase ya predicha. Además se calcula un mapa de similitud de clase de 14 × 14 celdas sobre un recorte de contexto un 60 % mayor que la caja. Las señales más útiles resultaron ser la similitud media de la franja que se gana o se pierde y su diferencia con el interior de la caja.
+* Una regla lineal con pesos separados para ampliar y para encoger decide cada lado. Se aplica como mucho un movimiento por lado, el de mayor puntuación por encima del umbral −0,5. Una clase sin lecciones conserva la caja (`unsupported_label`).
+
+### Cómo se obtuvo la regla
+
+Se partió de la caja de Recurrent-3 en las 500 fotos históricas de los cinco paneles usados por `ranked`. En 346 la etiqueta coincidía con la clase objetivo. Se registraron 5.636 movimientos de un solo lado con su IoU respecto de COCO, que solo sirve como objetivo de entrenamiento. Mover un único lado de forma perfecta habría llevado esas fotos de 174 a 246 aciertos. Con validación cruzada de cinco partes por foto, la regla pasó de 174 a 217 (+56, −13). Sin separar ampliar y encoger se quedaba en 174, porque la misma señal significa lo contrario en cada dirección. El umbral se eligió en esa validación. El ajuste final es reproducible byte a byte.
+
+### Resultados en dos reservas nuevas
+
+Los planes [9](edges_plan9.json) y [10](edges_plan10.json) salen de los fragmentos 9 y 10 de la misma revisión de COCO train2017, con la misma selección por clases y tamaños y excluyendo todos los paneles anteriores, incluidos el 7 y el 8. Se congelaron pesos, memoria y código antes de evaluarlos.
+
+| Panel | Fotos | Recurrent-3 | Ranked | Edges | Ganados frente a Ranked | Perdidos |
+|---|---:|---:|---:|---:|---:|---:|
+| 9 | 100 | 26 | 24 | 31 | 8 | 1 |
+| 10 | 100 | 29 | 34 | 39 | 10 | 5 |
+| Total | 200 | 55 | 58 | 70 | 18 | 6 |
+
+Con IoU ≥ 0,50, `edges` sumó 6 puntos frente a `ranked`, con intervalo bootstrap emparejado del 95 % de +1,5 a +10,5 y prueba de signos p = 0,023. Frente a Recurrent-3 ganó 22, perdió 7 y subió 7,5 puntos (+2,5 a +12,5; p = 0,008). Con IoU ≥ 0,75 no hay mejora clara: 14 frente a 16 aciertos, con intervalo de −3 a +5. La regla acerca cajas que estaban cerca, pero no las vuelve precisas. En las fotos con etiqueta correcta, el IoU medio pasó de 0,459 a 0,488. En el subconjunto de objetos pequeños (87 fotos) pasó de 2 a 3 aciertos.
+
+La regla movió alguna caja en 157 de las 200 fotos. Entre las de etiqueta correcta, el IoU subió en 75 y bajó en 42. Las ganancias típicas son cuerpos completos de cebras y elefantes que `ranked` había cortado (COCO 130714: IoU 0,38 → 0,70). Las pérdidas suelen ser recortes de partes finas: las patas de un ave (COCO 145100) o un lado del oso de peluche (COCO 147142). La mediana por foto fue de 1,6 s con tres procesos, incluida la búsqueda completa.
+
+### Repetir
+
+```bash
+set -eu
+umask 077
+S="$HOME/.local/share/flowsight"
+T="$S/parts-1220"; G="$S/guided-1220"; R="$S/recurrent-1220"; H="$S/hypotheses-1220"
+D="$(mktemp -d "$S/edges.XXXXXXXX")"
+export FLOWSIGHT_VISUAL_DIR="$T/experiment" PYTHONPATH="$T/lib:$PWD/bench:$PWD"
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENCV_FOR_THREADS_NUM=2
+python3 -B bench/edges_collect.py --panel "$R/fresh" result --panel "$R/reserve2" result \
+  --panel "$R/new" result --panel "$H/2" base --panel "$H/complete3" base --out "$D/dev.jsonl"
+python3 -B bench/edges_train.py "$D/dev.jsonl" /dev/null > "$D/cv.jsonl"  # validación cruzada
+python3 -B bench/edges_train.py "$D/dev.jsonl" "$D/retrained.json" --threshold -0.5
+cmp flowsight_edges.json "$D/retrained.json"
+extra=(--exclude "$S/rank-1221/panel7" --exclude "$S/rank-1221/panel8")
+for n in 9 10; do
+  python3 -B bench/edges_eval.py --prior "$T" --history "$G" --recurrent "$R" \
+    --hypotheses "$H" --plan "bench/edges_plan$n.json" --out "$D/panel$n" --workers 3 "${extra[@]}"
+  extra+=(--exclude "$D/panel$n")
+done
+```
+
+Cada panel guarda `raw.jsonl`, `plan.json` y `report.json`. El evaluador compara la respuesta MCP con la llamada directa en el primer cambio y en la primera conservación. Los paneles 9 y 10 quedan identificados como evaluados para futuros experimentos.
