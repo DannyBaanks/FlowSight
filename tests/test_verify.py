@@ -68,3 +68,34 @@ def test_recall_rejects_verify_with_hints(tmp_path):
     Image.new("RGB", (32, 32)).save(path)
     with pytest.raises(ValueError, match="verify requires multiscale"):
         visual.recall(str(path), selector="verify", locator="multiscale", label="gato")
+
+
+def test_windows_follow_object_size_and_cap():
+    wins = verify.windows([10, 10, 20, 20], (200, 100))
+    assert wins and len(wins) <= verify.MAX_WINDOWS * len(verify.SCALES)
+    for x, y, w, h in wins:
+        assert x >= 0 and y >= 0 and x + w <= 200 and y + h <= 100
+    assert verify.windows([0, 0, 5, 5], (100, 100)) == [] or all(min(b[2:]) >= 12 for b in verify.windows([0, 0, 5, 5], (100, 100)))
+
+
+def test_instances_dedup_and_limits(monkeypatch):
+    im = Image.new("RGB", (100, 100))
+    w = np.zeros(verify.DIM, np.float32)
+    monkeypatch.setattr(verify, "model", lambda: {"gato": (w, 0.0)})
+    monkeypatch.setattr(verify, "windows", lambda top, size: [[60, 60, 20, 20], [61, 61, 20, 20], [0, 60, 20, 20]])
+    calls = iter([
+        np.array([0.99, 0.96, 0.5]),  # pool
+        np.array([0.9, 0.8, 0.7]),  # windows
+        np.array([0.85, 0.79]),  # refined seeds
+    ])
+    monkeypatch.setattr(verify, "probability", lambda x, label, heads=None: next(calls))
+    top = [0, 0, 30, 30]
+    pool = [[2, 2, 28, 28], [40, 0, 20, 20], [70, 0, 20, 20]]
+    out, trace = verify.instances(im, "gato", top, pool, fake_encode, lambda b: b)
+    boxes = [o["box"] for o in out]
+    assert [2, 2, 28, 28] not in boxes  # duplicates the main box
+    assert [40, 0, 20, 20] in boxes and [60, 60, 20, 20] in boxes
+    assert [0, 60, 20, 20] not in boxes  # refined probability below SEED_MIN
+    assert trace["seeds"] == 2 and all(o["probability"] >= 0.8 for o in out)
+    out, trace = verify.instances(im, "perro", top, pool, fake_encode, lambda b: b)
+    assert out == [] and trace["reason"] == "unsupported_label"

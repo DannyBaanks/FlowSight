@@ -540,8 +540,13 @@ def recall(
     if propose_only and (box is not None or label):
         raise ValueError("blind proposals take only an image")
     sha, im = load(image_path, box)
-    arbitrate = selector if selector in ("hypotheses", "ranked", "edges", "verify") else None
-    check_whole = arbitrate == "verify"
+    arbitrate = (
+        selector
+        if selector in ("hypotheses", "ranked", "edges", "verify", "instances")
+        else None
+    )
+    list_objects = arbitrate == "instances"
+    check_whole = arbitrate in ("verify", "instances")
     refine_edges = arbitrate in ("edges", "verify")
     if refine_edges:
         arbitrate = "ranked"
@@ -558,13 +563,13 @@ def recall(
         "recurrent",
     ):
         raise ValueError(
-            "selector must be auto, legacy, context, decision, linked, parts, guided, recurrent, hypotheses, ranked, edges or verify"
+            "selector must be auto, legacy, context, decision, linked, parts, guided, recurrent, hypotheses, ranked, edges, verify or instances"
         )
     if selector in ("guided", "recurrent") and (
         locator not in ("multiscale", "adaptive") or label or box is not None
     ):
         raise ValueError(
-            f"{('verify' if check_whole else 'edges') if refine_edges else arbitrate or selector} requires multiscale or adaptive on an unlabeled full photo"
+            f"{('instances' if list_objects else 'verify' if check_whole else 'edges') if refine_edges else arbitrate or selector} requires multiscale or adaptive on an unlabeled full photo"
         )
     if selector == "decision" and (locator != "coverage" or label or box is not None):
         raise ValueError("decision requires coverage on an unlabeled full photo")
@@ -762,6 +767,28 @@ def recall(
                 )
                 if result["edges"]["changed"]:
                     result["hits"][0] = top | {"box": new}
+        if list_objects:
+            top = result["hits"][0] if result["hits"] else None
+            pool_v = encoder.candidates(result) if top is not None else []
+            if top is None or top["scene"] or top["same_image"]:
+                result["instances"] = {
+                    "version": whole.VERSION,
+                    "reason": "no_object",
+                    "boxes": [],
+                    "verification": "PENDING",
+                }
+            else:
+                found, info = whole.instances(
+                    im,
+                    top["label"],
+                    top["box"],
+                    [r[2] for r in pool_v],
+                    encode,
+                    lambda b: edges.refine(
+                        im, b, top["label"], rows, memory, encode, features
+                    )[0],
+                )
+                result["instances"] = info | {"boxes": found}
     result["status"] = "HYPOTHESIS" if hits else "UNKNOWN"
     if blocked:
         result["counterexample"] = max(blocked, key=lambda x: x["similarity"])

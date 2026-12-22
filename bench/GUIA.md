@@ -1651,3 +1651,36 @@ done
 ```
 
 Los paneles 15 y 16 quedan identificados como evaluados para futuros experimentos. Este verificador abre de nuevo la idea de varias instancias, porque ahora hay una señal para descartar cajas que no son un objeto completo. Esa prueba queda pendiente.
+
+## 22 de diciembre de 2026 · Otros objetos de la misma clase
+
+La opción experimental `instances` hace lo mismo que `verify` y además devuelve hasta cuatro objetos más de la clase predicha en `instances.boxes`. Cada uno trae `probability` del verificador y `source` (`candidate` o `window`). La caja principal no cambia. `instances.verification` sigue en `PENDING`.
+
+```json
+{"image_path":"/ruta/foto.jpg","locator":"multiscale","selector":"instances"}
+```
+
+Las cajas extra salen de dos fuentes:
+
+* **Candidatas de Recurrent-3** que el verificador acepta con probabilidad ≥ 0,95.
+* **Ventanas del tamaño del objeto ya encontrado**, en tres escalas (0,75, 1 y 1,33) y como mucho 40 por escala. Las tres mejores con probabilidad ≥ 0,5 se ajustan con `edges` y se aceptan si después superan 0,8.
+
+Se descarta cualquier caja que se solape con una ya aceptada (IoU ≥ 0,30) o que contenga, o esté contenida en, otra en más del 50 %.
+
+### Cómo se eligió
+
+Los umbrales se fijaron en las 472 fotos de desarrollo. Allí, las candidatas extra fallaban casi siempre por rozar otro objeto sin encuadrarlo (IoU entre 0,30 y 0,50). Las ventanas sin ajustar tampoco alcanzaban al verificador, que exige cajas precisas. La combinación elegida encontró 40 objetos más con 22 cajas falsas. La cobertura pasó del 35,3 % al 40,1 %.
+
+### Resultados en dos reservas nuevas
+
+Los planes [17](instances_plan17.json) y [18](instances_plan18.json) salen de los fragmentos 17 y 18. Excluyen todos los paneles anteriores, del 2 al 16.
+
+| Panel | Fotos | Objetos en COCO | Encontrados por la caja principal | Extra correctas | Extra falsas |
+|---|---:|---:|---:|---:|---:|
+| 17 | 100 | 196 | 31 | 5 | 4 |
+| 18 | 100 | 190 | 44 | 8 | 2 |
+| Total | 200 | 386 | 75 | 13 | 6 |
+
+La cobertura pasó del 19,4 % al 22,8 %. Dos de cada tres cajas extra correspondieron a un objeto, con un volumen bajo: hubo cajas extra en 16 de las 200 fotos. Algunas falsas son objetos reales con una caja demasiado grande, como un pelícano con su reflejo en COCO 248958. Otras juntan dos cebras, como en COCO 249620. La caja principal acertó 75 de 200, en línea con los 77 de `verify` en los paneles 15 y 16. La mediana por foto subió de 2,1 s a 5,2 s, por las 120 ventanas y los tres ajustes de bordes.
+
+Para repetir, usa el bloque de `verify` con `bench/instances_eval.py` y los planes 17 y 18, añadiendo `--exclude` para los paneles 15 y 16. Los scripts del análisis de desarrollo quedaron en la carpeta privada `verifier-1222`.
