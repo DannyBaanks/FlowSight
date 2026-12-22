@@ -522,6 +522,25 @@ def _candidates(rows, sha, boxes, full, scores, label, used):
     return hits, blocked, alternatives
 
 
+def selector_modes(selector):
+    """Stages behind each arbitrated selector.
+
+    Returns (arbitrate, check_whole, refine_edges, list_objects). edges, verify
+    and instances all start from ranked; verify and instances add the
+    whole-object switch, and instances also lists other objects.
+    """
+    staged = selector in ("edges", "verify", "instances")
+    arbitrate = (
+        "ranked" if staged else selector if selector in ("hypotheses", "ranked") else None
+    )
+    return (
+        arbitrate,
+        selector in ("verify", "instances"),
+        staged,
+        selector == "instances",
+    )
+
+
 def recall(
     image_path,
     box=None,
@@ -540,16 +559,8 @@ def recall(
     if propose_only and (box is not None or label):
         raise ValueError("blind proposals take only an image")
     sha, im = load(image_path, box)
-    arbitrate = (
-        selector
-        if selector in ("hypotheses", "ranked", "edges", "verify", "instances")
-        else None
-    )
-    list_objects = arbitrate == "instances"
-    check_whole = arbitrate in ("verify", "instances")
-    refine_edges = arbitrate in ("edges", "verify")
-    if refine_edges:
-        arbitrate = "ranked"
+    requested = selector
+    arbitrate, check_whole, refine_edges, list_objects = selector_modes(selector)
     if arbitrate:
         selector = "recurrent"
     if selector not in (
@@ -569,7 +580,7 @@ def recall(
         locator not in ("multiscale", "adaptive") or label or box is not None
     ):
         raise ValueError(
-            f"{('instances' if list_objects else 'verify' if check_whole else 'edges') if refine_edges else arbitrate or selector} requires multiscale or adaptive on an unlabeled full photo"
+            f"{requested if arbitrate else selector} requires multiscale or adaptive on an unlabeled full photo"
         )
     if selector == "decision" and (locator != "coverage" or label or box is not None):
         raise ValueError("decision requires coverage on an unlabeled full photo")
@@ -754,7 +765,20 @@ def recall(
                     result["hits"][0] = top | {"box": new}
         if refine_edges:
             top = result["hits"][0] if result["hits"] else None
-            if top is None or top["scene"] or top["same_image"]:
+            if (
+                check_whole
+                and top is not None
+                and not top["scene"]
+                and top["label"] not in whole.model()
+            ):
+                # edges-1 was fitted on the verifier's classes only.
+                result["edges"] = {
+                    "version": edges.VERSION,
+                    "changed": False,
+                    "reason": "unsupported_label",
+                    "verification": "PENDING",
+                }
+            elif top is None or top["scene"] or top["same_image"]:
                 result["edges"] = {
                     "version": edges.VERSION,
                     "changed": False,

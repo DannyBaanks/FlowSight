@@ -99,3 +99,19 @@ def test_instances_dedup_and_limits(monkeypatch):
     assert trace["seeds"] == 2 and all(o["probability"] >= 0.8 for o in out)
     out, trace = verify.instances(im, "perro", top, pool, fake_encode, lambda b: b)
     assert out == [] and trace["reason"] == "unsupported_label"
+
+
+def test_selector_stages():
+    assert visual.selector_modes("ranked") == ("ranked", False, False, False)
+    assert visual.selector_modes("hypotheses") == ("hypotheses", False, False, False)
+    assert visual.selector_modes("edges") == ("ranked", False, True, False)
+    assert visual.selector_modes("verify") == ("ranked", True, True, False)
+    assert visual.selector_modes("instances") == ("ranked", True, True, True)
+    assert visual.selector_modes("context") == (None, False, False, False)
+
+
+def test_recall_rejects_instances_with_hints(tmp_path):
+    path = tmp_path / "a.png"
+    Image.new("RGB", (32, 32)).save(path)
+    with pytest.raises(ValueError, match="instances requires multiscale"):
+        visual.recall(str(path), selector="instances", locator="grid")

@@ -692,7 +692,7 @@ def visual_teach(image_path: str, label: str, box: list[int] | None = None,
     'Experimental selector=verify runs ranked, may switch to another admissible box that a '
     'whole-object verifier prefers (see verify), then applies edges. '
     'Experimental selector=instances also lists up to four other objects of the same class in '
-    'instances.boxes, each with a verifier probability; about one in three is wrong. '
+    'instances.boxes, each with a verifier probability; on new photos most extra boxes were wrong. '
     'Experimental selector=hypotheses with multiscale reconsiders the top box using a frozen '
     'COCO calibration. Its choice is still an unverified hypothesis. '
     'Experimental selector=guided with locator=multiscale rechecks the box of the Parts-2 prediction without changing its label. '

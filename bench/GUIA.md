@@ -1654,7 +1654,7 @@ Los paneles 15 y 16 quedan identificados como evaluados para futuros experimento
 
 ## 22 de diciembre de 2026 · Otros objetos de la misma clase
 
-La opción experimental `instances` hace lo mismo que `verify` y además devuelve hasta cuatro objetos más de la clase predicha en `instances.boxes`. Cada uno trae `probability` del verificador y `source` (`candidate` o `window`). La caja principal no cambia. `instances.verification` sigue en `PENDING`.
+La opción experimental `instances` hace lo mismo que `verify` (ranked, verificador y `edges`) y además devuelve hasta cuatro objetos más de la clase predicha en `instances.boxes`. Cada uno trae `probability` del verificador y `source` (`candidate` o `window`). La caja principal no cambia respecto de `verify`. `instances.verification` sigue en `PENDING`. En las pruebas en fotos nuevas, más de la mitad de las cajas extra no correspondieron a un objeto, así que trátalas como sugerencias.
 
 ```json
 {"image_path":"/ruta/foto.jpg","locator":"multiscale","selector":"instances"}
@@ -1675,12 +1675,24 @@ Los umbrales se fijaron en las 472 fotos de desarrollo. Allí, las candidatas ex
 
 Los planes [17](instances_plan17.json) y [18](instances_plan18.json) salen de los fragmentos 17 y 18. Excluyen todos los paneles anteriores, del 2 al 16.
 
+La primera evaluación de estos paneles se hizo con un error: `instances` no pasaba por `ranked` ni por `edges` (usaba el codificador de `hypotheses` y el verificador). Se corrigió con `selector_modes` y se repitió la evaluación sobre las mismas fotos, sin cambiar pesos ni umbrales. Solo cuentan estos resultados repetidos.
+
 | Panel | Fotos | Objetos en COCO | Encontrados por la caja principal | Extra correctas | Extra falsas |
 |---|---:|---:|---:|---:|---:|
-| 17 | 100 | 196 | 31 | 5 | 4 |
-| 18 | 100 | 190 | 44 | 8 | 2 |
-| Total | 200 | 386 | 75 | 13 | 6 |
+| 17 | 100 | 196 | 38 | 3 | 5 |
+| 18 | 100 | 190 | 43 | 4 | 7 |
+| Total | 200 | 386 | 81 | 7 | 12 |
 
-La cobertura pasó del 19,4 % al 22,8 %. Dos de cada tres cajas extra correspondieron a un objeto, con un volumen bajo: hubo cajas extra en 16 de las 200 fotos. Algunas falsas son objetos reales con una caja demasiado grande, como un pelícano con su reflejo en COCO 248958. Otras juntan dos cebras, como en COCO 249620. La caja principal acertó 75 de 200, en línea con los 77 de `verify` en los paneles 15 y 16. La mediana por foto subió de 2,1 s a 5,2 s, por las 120 ventanas y los tres ajustes de bordes.
+La cobertura pasó del 21,0 % al 22,8 %. Solo 7 de 19 cajas extra correspondieron a un objeto, frente a 40 de 62 en desarrollo, así que la regla no generaliza. Hubo cajas extra en 17 de las 200 fotos. La mediana por foto fue de 6,0 s, frente a 1,6 s de `edges`, por las 120 ventanas y los tres ajustes de bordes.
 
-Para repetir, usa el bloque de `verify` con `bench/instances_eval.py` y los planes 17 y 18, añadiendo `--exclude` para los paneles 15 y 16. Los scripts del análisis de desarrollo quedaron en la carpeta privada `verifier-1222`.
+### Comparación de la caja principal en los paneles 17 y 18
+
+Para comparar con los modos anteriores se ejecutó también `edges` sobre las mismas fotos. La caja de `ranked` coincidió en las 200.
+
+| Ranked | Edges | Verify sin edges | Verify |
+|---:|---:|---:|---:|
+| 66 | 74 | 74 | 81 |
+
+Frente a `edges`, `verify` ganó 9 aciertos y perdió 2 (intervalo bootstrap emparejado del 95 % de +0,5 a +7,0 puntos; prueba de signos p = 0,065). Frente a `ranked` ganó 22 y perdió 7 (+2,5 a +13,0; p = 0,008). El cambio de caja por sí solo ganó 13 y perdió 5 frente a `ranked`. A diferencia de los paneles 15 y 16, aquí sí perdió algunos aciertos. La dirección se repite, pero esta segunda comparación se hizo después de elegir la regla en los paneles 15 y 16, sobre fotos que ya se habían usado para `instances`.
+
+Para repetir, usa el bloque de `verify` con `bench/instances_eval.py` y los planes 17 y 18, añadiendo `--exclude` para los paneles 15 y 16. Los scripts del análisis de desarrollo y de la comparación quedaron en la carpeta privada `verifier-1222`.
