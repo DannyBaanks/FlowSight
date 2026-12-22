@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="es">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FlowSight · Atención recurrente</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --mint: #66f2bf;
+      --old: #ffbc67;
+      --ref: #ff79ac;
+      --fog: #a7bac9;
+      --zoom: #8bbaff;
+      --panel: #19222c;
+      --border: #35434e;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      max-width: 1300px;
+      margin: auto;
+      padding: 24px 20px;
+      background: #0d141b;
+      color: #edf5fa;
+      font:
+        15px/1.5 system-ui,
+        sans-serif;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(21px, 3vw, 28px);
+      letter-spacing: -1px;
+    }
+    h2 {
+      font-size: 18px;
+    }
+    b,
+    .mint {
+      color: var(--mint);
+    }
+    .old {
+      color: var(--old);
+    }
+    .ref {
+      color: var(--ref);
+    }
+    .blue {
+      color: var(--zoom);
+    }
+    small,
+    .muted {
+      color: var(--fog);
+    }
+    header,
+    nav,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header,
+    .spread {
+      justify-content: space-between;
+    }
+    nav {
+      margin: 19px 0;
+    }
+    button,
+    select {
+      font: inherit;
+      max-width: 100%;
+      padding: 8px 12px;
+      color: inherit;
+      background: #202b36;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    button:hover,
+    button[aria-pressed="true"] {
+      background: #10352c;
+      border-color: var(--mint);
+    }
+    button:disabled {
+      opacity: 0.4;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+      gap: 14px;
+    }
+    section {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      background: var(--panel);
+      min-width: 0;
+    }
+    code,
+    .tag {
+      font:
+        600 13px/1.6 ui-monospace,
+        monospace;
+      letter-spacing: 0.4px;
+    }
+    .row {
+      margin: 10px 0;
+    }
+    .stage {
+      display: grid;
+      place-items: center;
+      background: #070d12;
+      overflow: hidden;
+      border-radius: 9px;
+    }
+    canvas {
+      display: block;
+      max-width: 100%;
+      object-fit: contain;
+    }
+    #main {
+      height: clamp(310px, 52vh, 600px);
+      width: 100%;
+    }
+    #detail {
+      height: 235px;
+      width: 100%;
+    }
+    label {
+      font-size: 14px;
+      cursor: pointer;
+    }
+    input {
+      accent-color: var(--mint);
+    }
+    #facts {
+      margin: 13px 0;
+      color: var(--fog);
+      min-height: 46px;
+    }
+    #tiles {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 9px;
+      margin-top: 12px;
+    }
+    #tiles button {
+      font-size: 13px;
+      padding: 7px;
+      text-align: left;
+    }
+    #tiles canvas {
+      margin: 6px 0;
+      border-radius: 5px;
+      background: #0c1318;
+      width: 100%;
+    }
+    #caption {
+      margin: 10px 0;
+    }
+    #msg {
+      margin-bottom: 14px;
+    }
+    #diag {
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+    }
+    @media (max-width: 800px) {
+      body {
+        padding: 12px;
+      }
+      main {
+        grid-template-columns: 1fr;
+      }
+      #tiles {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      section {
+        padding: 10px;
+      }
+      #main {
+        height: 340px;
+      }
+    }
+    @media (max-width: 450px) {
+      #tiles {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+  </style>
+  <header>
+    <h1><b>FlowSight</b>　Atención recurrente</h1>
+    <span class="tag muted" id="count"></span>
+  </header>
+  <nav>
+    <select id="panel" aria-label="Panel"></select>
+    <select id="filter" aria-label="Filtrar casos">
+      <option value="all">Todas las fotos</option>
+      <option value="found">Nuevas regiones válidas</option>
+      <option value="converted">
+        Nuevas regiones válidas elegidas con acierto
+      </option>
+      <option value="miss">Región válida nueva sin acierto</option>
+      <option value="absent">Sin región válida</option>
+      <option value="gain">Aciertos ganados</option>
+      <option value="loss">Aciertos perdidos</option>
+      <option value="small">Objetos pequeños</option>
+    </select>
+    <button id="prev" aria-label="Anterior">←</button
+    ><select id="pick" aria-label="Fotografía"></select
+    ><button id="next" aria-label="Siguiente">→</button>
+    <button id="truth">Revelar anotación</button>
+  </nav>
+  <p id="msg"></p>
+  <div id="view">
+    <main>
+      <section>
+        <div class="row spread">
+          <h2 id="prediction"></h2>
+          <span class="tag" id="code"></span>
+        </div>
+        <div class="stage"><canvas id="main"></canvas></div>
+        <div class="row">
+          <label class="old"
+            ><input type="checkbox" id="old" checked /> Guided-2</label
+          >
+          <label class="mint"
+            ><input type="checkbox" id="new" checked /> Recurrente</label
+          >
+          <label class="blue"
+            ><input type="checkbox" id="frames" /> Acercamientos</label
+          >
+          <label><input type="checkbox" id="ten" /> Diez iniciales</label>
+          <label
+            ><input type="checkbox" id="inspect" checked /> Selección</label
+          >
+        </div>
+        <small
+          >El trazo blanco discontinuo indica la propuesta que estás
+          inspeccionando. La anotación de COCO aparece en rosa cuando la
+          revelas.</small
+        >
+      </section>
+      <section>
+        <div class="row spread">
+          <h2 id="title"></h2>
+          <span id="source" class="blue"></span>
+        </div>
+        <div class="stage">
+          <canvas id="detail" width="660" height="390"></canvas>
+        </div>
+        <div class="row">
+          <button id="initial">Antes</button><button id="final">Después</button
+          ><button id="frame">Ver acercamiento</button>
+        </div>
+        <p id="facts"></p>
+        <div id="diag"></div>
+      </section>
+    </main>
+    <section style="margin-top: 14px">
+      <h2>Propuestas adicionales</h2>
+      <p class="muted" id="caption"></p>
+      <div id="tiles"></div>
+    </section>
+  </div>
+  <script>
+    const rows = "FLOW_DATA";
+    const $ = (id) => document.getElementById(id),
+      fmt = (n) => n.toFixed(3);
+    const names = {
+      new: "Reserva nueva",
+      fresh: "Diagnóstico · 37 fallos",
+      reserve2: "Control histórico",
+      reserve: "Desarrollo",
+    };
+    const reasons = {
+      keep: "Se mantuvo la caja inicial porque faltó evidencia para cambiarla.",
+      veto: "Ningún recorte superó los filtros de memoria.",
+      protected: "Se conservó la caja por su fuerte respaldo global y local.",
+      tie: "Dos alternativas casi empataron.",
+      replace: "Se sustituyó la caja con respaldo de la memoria.",
+      no_object: "Sin hipótesis de objeto con plantilla disponible.",
+      no_proposals: "No surgieron regiones distintas.",
+      outside: "La caja inicial no participa en la comparación.",
+    };
+    let list,
+      c,
+      image,
+      ticket,
+      reveal = false,
+      sel,
+      zoom = false;
+    function filter() {
+      const f = $("filter").value;
+      list = rows.filter((r) => {
+        const m = r.metrics,
+          added = m.expanded && !m.original;
+        return (
+          r.panel === $("panel").value &&
+          {
+            all: true,
+            found: added,
+            converted: added && m.after,
+            miss: added && !m.after,
+            absent: !m.expanded,
+            gain: m.after && !m.before,
+            loss: m.before && !m.after,
+            small: m.small,
+          }[f]
+        );
+      });
+      $("pick").replaceChildren(
+        ...list.map((r, i) => new Option("COCO " + r.id, i)),
+      );
+      $("view").hidden = !list.length;
+      $("msg").textContent = list.length ? "" : "Sin casos para este filtro.";
+      $("count").textContent = list.length + " fotos";
+      ticket = null;
+      c = null;
+      if (list.length) load(0);
+    }
+    function load(i) {
+      if (!list.length) return;
+      i = (i + list.length) % list.length;
+      $("pick").selectedIndex = i;
+      c = list[i];
+      $("count").textContent =
+        i + 1 + " / " + list.length + "　·　COCO " + c.id;
+      image = null;
+      sel = c.trace.chosen ?? (c.trace.proposals.length ? 0 : -2);
+      zoom = false;
+      const pic = new Image();
+      ticket = pic;
+      pic.onload = () => {
+        if (ticket === pic) {
+          image = pic;
+          draw();
+        }
+      };
+      pic.onerror = () => {
+        if (ticket === pic) {
+          image = false;
+          draw();
+        }
+      };
+      pic.src = c.panel + "/" + c.id + ".webp";
+      draw();
+    }
+    function rect(ctx, b, color, dash = [], line = 2.5) {
+      if (!b) return;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = line;
+      ctx.setLineDash(dash);
+      ctx.strokeRect(...b);
+      ctx.setLineDash([]);
+    }
+    function paint(canvas, b) {
+      const ctx = canvas.getContext("2d"),
+        w = canvas.width,
+        h = canvas.height;
+      ctx.fillStyle = "#070d12";
+      ctx.fillRect(0, 0, w, h);
+      if (!image || !b) {
+        ctx.fillStyle = "#d9e4ed";
+        ctx.font = "18px system-ui";
+        ctx.fillText(
+          !b
+            ? "Sin región"
+            : image === false
+              ? "Original no disponible"
+              : "Abriendo…",
+          8,
+          32,
+        );
+        return;
+      }
+      const k = Math.min(w / b[2], h / b[3]),
+        rw = b[2] * k,
+        rh = b[3] * k;
+      ctx.drawImage(image, ...b, (w - rw) / 2, (h - rh) / 2, rw, rh);
+    }
+    function draw() {
+      if (!c) return;
+      const m = c.metrics,
+        t = c.trace,
+        p = t.proposals[sel],
+        q = t.candidates?.find((v) => v.index === sel),
+        frame = p?.scale ? t.frames[p.scale - 1] : null;
+      let b = sel === -1 ? c.before : sel === -2 ? c.after : p.box;
+      const [w, h] = c.size,
+        canvas = $("main");
+      canvas.width = w * 2;
+      canvas.height = h * 2;
+      paint(canvas, [0, 0, w, h]);
+      const ctx = canvas.getContext("2d");
+      ctx.scale(2, 2);
+      if (image) {
+        if ($("ten").checked)
+          c.regions.forEach((r) => rect(ctx, r, "#ffffff87", [], 1));
+        if ($("frames").checked)
+          t.frames.forEach((r) => rect(ctx, r, "#8bbaff", [8, 4]));
+        if ($("old").checked) rect(ctx, c.before, "#ffbc67", [], 5);
+        if ($("new").checked) rect(ctx, c.after, "#66f2bf", [], 2.5);
+        if ($("inspect").checked && p) rect(ctx, p.box, "white", [4, 4], 1.6);
+        if (reveal)
+          c.targets.forEach((r) => rect(ctx, r, "#ff79ac", [7, 4], 3));
+      }
+      $("prediction").textContent = "Predicción · " + c.label;
+      $("code").textContent = t.changed ? "CAMBIO DE CAJA" : "CAJA CONSERVADA";
+      $("title").textContent =
+        sel < 0
+          ? sel === -1
+            ? "Guided-2"
+            : "Recurrente"
+          : "Propuesta " + (sel + 1);
+      $("source").textContent = p
+        ? frame
+          ? "Acercamiento " + p.scale
+          : "Foto completa"
+        : "";
+      $("frame").disabled = !frame;
+      $("frame").textContent = zoom ? "Ver propuesta" : "Ver acercamiento";
+      paint($("detail"), zoom && frame ? frame : b);
+      $("facts").textContent =
+        (b
+          ? b[2] + " × " + b[3] + " px · origen (" + b[0] + ", " + b[1] + ")"
+          : "") +
+        (q
+          ? " · similitud " +
+            fmt(q.similarity) +
+            " · atención " +
+            fmt(q.activation) +
+            " · apariencia " +
+            fmt(q.appearance) +
+            " · coherencia " +
+            fmt(q.coherence)
+          : p
+            ? " · sin voto de la memoria"
+            : "");
+      $("diag").textContent =
+        (reasons[t.reason] || t.reason) +
+        (reveal
+          ? " COCO · " +
+            c.truth +
+            " · " +
+            (m.before ? "✓" : "✗") +
+            " → " +
+            (m.after ? "✓" : "✗") +
+            " · IoU " +
+            fmt(m.before_iou) +
+            " → " +
+            fmt(m.after_iou) +
+            "."
+          : "");
+      $("truth").textContent = reveal
+        ? "Ocultar anotación"
+        : "Revelar anotación";
+      $("truth").setAttribute("aria-pressed", reveal);
+      $("caption").textContent =
+        t.frames.length +
+        " acercamientos · " +
+        t.proposals.length +
+        " cajas adicionales." +
+        (reveal
+          ? m.original
+            ? " Ya había una caja válida."
+            : m.expanded
+              ? " Apareció una caja válida en la segunda búsqueda."
+              : " Ninguna propuesta alcanzó IoU 0.50."
+          : "");
+      $("tiles").replaceChildren(
+        ...t.proposals.map((v, j) => {
+          const button = document.createElement("button"),
+            thumb = document.createElement("canvas");
+          thumb.width = 240;
+          thumb.height = 144;
+          paint(thumb, v.box);
+          button.append(
+            "P" + (j + 1) + " · " + (v.scale ? "Zoom " + v.scale : "Global"),
+            thumb,
+            t.chosen === j ? "Elegida" : v.box[2] + " × " + v.box[3],
+          );
+          if (reveal) {
+            let line = document.createElement("div");
+            line.textContent = "IoU " + fmt(c.overlaps[j]);
+            button.append(line);
+          }
+          button.setAttribute("aria-pressed", j === sel);
+          button.onclick = () => select(j);
+          return button;
+        }),
+      );
+    }
+    function select(j) {
+      sel = j;
+      zoom = false;
+      draw();
+    }
+    for (const name of new Set(rows.map((r) => r.panel)))
+      $("panel").add(new Option(names[name], name));
+    $("panel").onchange = $("filter").onchange = filter;
+    $("prev").onclick = () => load($("pick").selectedIndex - 1);
+    $("next").onclick = () => load($("pick").selectedIndex + 1);
+    $("pick").onchange = () => load($("pick").selectedIndex);
+    $("truth").onclick = () => {
+      reveal = !reveal;
+      draw();
+    };
+    $("initial").onclick = () => select(-1);
+    $("final").onclick = () => select(-2);
+    $("frame").onclick = () => {
+      zoom = !zoom;
+      draw();
+    };
+    for (const id of ["old", "new", "frames", "inspect", "ten"])
+      $(id).onchange = draw;
+    filter();
+  </script>
+</html>

@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="es">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>FlowSight · Segunda mirada</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --paper: #10151b;
+      --panel: #1a2129;
+      --line: #35404b;
+      --fog: #a8b9ca;
+      --mint: #61f7c6;
+      --amber: #ffbc68;
+      --pink: #ff79a4;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      max-width: 1400px;
+      padding: 22px;
+      background: var(--paper);
+      color: #eaf2fa;
+      font:
+        14px/1.45 system-ui,
+        sans-serif;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 24px;
+      letter-spacing: -0.6px;
+    }
+    h2,
+    .tag {
+      font:
+        600 12px/1.5 ui-monospace,
+        monospace;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    h2 {
+      color: var(--fog);
+      margin-bottom: 10px;
+    }
+    .muted,
+    small {
+      color: var(--fog);
+    }
+    b {
+      color: var(--mint);
+    }
+    button,
+    select {
+      border: 1px solid var(--line);
+      background: #202a35;
+      padding: 8px 11px;
+      border-radius: 7px;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+      max-width: 100%;
+    }
+    button:hover,
+    button.on,
+    button[aria-pressed="true"] {
+      border-color: var(--mint);
+      background: #123831;
+      color: #c7fff1;
+    }
+    .bar,
+    header,
+    .legend {
+      display: flex;
+      gap: 9px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .legend {
+      gap: 16px;
+      font-size: 13px;
+    }
+    .bar {
+      margin: 10px 0;
+    }
+    .active {
+      color: var(--mint);
+    }
+    .old {
+      color: var(--amber);
+    }
+    .truth {
+      color: var(--pink);
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1.65fr 1fr;
+      gap: 14px;
+    }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      min-width: 0;
+    }
+    .stage {
+      background: #090d12;
+      overflow: auto;
+      text-align: center;
+      border-radius: 7px;
+    }
+    canvas {
+      vertical-align: middle;
+      max-width: 100%;
+    }
+    #photo {
+      height: auto;
+      max-height: 60vh;
+      object-fit: contain;
+    }
+    #crop {
+      cursor: crosshair;
+      max-height: 43vh;
+      object-fit: contain;
+    }
+    #summary {
+      margin: 0 0 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 20px;
+      font-size: 16px;
+    }
+    #cards {
+      display: grid;
+      grid-template-columns: repeat(10, minmax(0, 1fr));
+      gap: 6px;
+      margin-top: 12px;
+    }
+    #cards button {
+      padding: 5px;
+      text-align: left;
+      font-size: 12px;
+      line-height: 1.65;
+      font-variant-numeric: tabular-nums;
+    }
+    #cards canvas {
+      width: 100%;
+      margin: 4px 0;
+      background: #090d12;
+      border-radius: 4px;
+    }
+    label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    input {
+      accent-color: var(--mint);
+      max-width: 100px;
+    }
+    #detail,
+    #reason {
+      min-height: 3em;
+      margin-top: 10px;
+    }
+    @media (max-width: 960px) {
+      #cards {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+      }
+    }
+    @media (max-width: 720px) {
+      body {
+        padding: 10px;
+      }
+      main {
+        grid-template-columns: 1fr;
+      }
+      section {
+        padding: 10px;
+      }
+      #cards {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      h1 {
+        font-size: 20px;
+      }
+    }
+  </style>
+  <header>
+    <h1><b>FlowSight</b>　Segunda mirada</h1>
+    <div class="tag muted" id="count"></div>
+  </header>
+  <div class="bar">
+    <select id="panel" aria-label="Panel">
+      <option value="reserve2">Diagnóstico · 24 y 40</option>
+      <option value="fresh">Reserva nueva</option>
+      <option value="reserve">Primera reserva</option>
+      <option value="examples">Ejemplos históricos</option>
+      <option value="">Todos los paneles</option>
+    </select>
+    <select id="filter" aria-label="Resultado">
+      <option value="">Todos los casos</option>
+      <option value="box">
+        Nombre correcto, caja fallida con alternativa válida
+      </option>
+      <option value="hit">Aciertos de Parts-2</option>
+      <option value="absent">Sin propuesta válida</option>
+      <option value="label">Etiqueta fallida con propuesta válida</option>
+      <option value="gain">Aciertos recuperados</option>
+      <option value="loss">Aciertos perdidos</option>
+      <option value="move">Cajas modificadas</option>
+    </select>
+    <button id="prev" aria-label="Anterior">←</button
+    ><select id="pick" aria-label="Caso"></select
+    ><button id="next" aria-label="Siguiente">→</button>
+    <button id="reveal" aria-pressed="false">Revelar anotación</button>
+  </div>
+  <p id="empty" hidden>Sin casos para este filtro.</p>
+  <div id="body">
+    <div id="summary"></div>
+    <main>
+      <section>
+        <div class="bar" style="margin-top: 0">
+          <button id="before">Parts-2</button><button id="after">Guiada</button
+          ><button id="clean">Foto limpia</button
+          ><label><input id="project" type="checkbox" />Proyectar grafo</label
+          ><button id="zoom" aria-pressed="false">Zoom 2×</button>
+        </div>
+        <div class="stage" id="frame"><canvas id="photo"></canvas></div>
+        <div class="bar legend">
+          <span class="old">━ Parts-2</span><span class="active">━ Guiada</span
+          ><span>┄ Inspección</span
+          ><span class="truth" id="ref" hidden>┄ COCO</span>
+        </div>
+        <p id="reason"></p>
+      </section>
+      <section>
+        <h2 id="region"></h2>
+        <div class="stage">
+          <canvas
+            id="crop"
+            width="560"
+            height="560"
+            aria-label="Recorte con nodos interactivos"
+          ></canvas>
+        </div>
+        <div class="bar">
+          <label><input id="grid" type="checkbox" checked />Rejilla</label>
+          <label
+            ><input id="map" type="checkbox" checked />Objeto y fondo</label
+          >
+          <label><input id="graph" type="checkbox" checked />Grafo</label>
+          <label
+            >Opacidad
+            <input id="alpha" type="range" value="50" min="0" max="100"
+          /></label>
+          <label
+            >Acuerdo mínimo
+            <input id="cut" type="range" min="0" max="100" value="20" /><output
+              id="val"
+            ></output
+          ></label>
+        </div>
+        <p id="detail"></p>
+        <small
+          >El recorte cuadrado sigue el formato de entrada de MobileNet. Verde
+          indica objeto y azul indica fondo. El grosor de cada enlace representa
+          su frecuencia y el brillo indica acuerdo espacial. Los filtros solo
+          cambian la vista.</small
+        >
+      </section>
+    </main>
+    <section style="margin-top: 14px">
+      <h2>Las diez propuestas · toca una para inspeccionarla</h2>
+      <p class="muted">
+        P indica el orden original de búsqueda y R el puesto por puntuación
+        guiada. Las propuestas descartadas por los filtros iniciales carecen de
+        puntuación.
+      </p>
+      <div id="cards"></div>
+    </section>
+  </div>
+  <script>
+    const rows = "FLOW_DATA";
+    const $ = (id) => document.getElementById(id);
+    let list,
+      c,
+      im,
+      loading,
+      selected,
+      zone,
+      clean = false,
+      zoom = false,
+      reveal = false;
+    const eq = (a, b) => a === b || (a && b && a.every((v, i) => b[i] === v)),
+      num = (v) => v.toFixed(3);
+    const g = () => c.trace.candidates || [],
+      at = (i) => g().find((v) => v.index === i),
+      chosen = () => c.regions[selected];
+    const reasons = {
+      unconfirmed: "Faltó confirmar la mejora en atención y apariencia",
+      replace: "Ganó otra propuesta",
+      keep: "Se conservó la caja por puntuación o margen",
+      tie: "Las dos mejores propuestas casi empataron",
+      weak: "El soporte de partes fue insuficiente",
+      outside: "La caja anterior quedó fuera de las diez propuestas",
+      need_examples: "Faltaron ejemplos para esta clase",
+      no_object: "Sin hipótesis de objeto",
+      same_image: "Imagen ya corregida",
+    };
+    function filter() {
+      list = rows.filter(
+        (r) =>
+          (!$("panel").value || r.panel === $("panel").value) &&
+          (!$("filter").value ||
+            [$("filter").value].some(
+              (f) =>
+                r.change === f ||
+                r.group === f ||
+                (f === "move" && !eq(r.old, r.new)),
+            )),
+      );
+      $("pick").replaceChildren(
+        ...list.map((r, i) => new Option("COCO " + r.id, i)),
+      );
+      $("body").hidden = !list.length;
+      $("empty").hidden = !!list.length;
+      $("count").textContent = list.length + " casos";
+      if (list.length) load(0);
+      else {
+        loading = null;
+        c = null;
+      }
+    }
+    function load(index) {
+      if (!list.length) return;
+      const i = (index + list.length) % list.length;
+      $("pick").selectedIndex = i;
+      c = list[i];
+      $("count").textContent =
+        i + 1 + " / " + list.length + "  ·  COCO " + c.id;
+      zone = null;
+      zoom = false;
+      clean = false;
+      im = null;
+      selected = Math.max(
+        0,
+        c.regions.findIndex((b) => eq(b, c.new)),
+      );
+      $("frame").scrollTo(0, 0);
+      let image = new Image();
+      loading = image;
+      image.onload = () => {
+        if (loading !== image) return;
+        im = image;
+        render();
+      };
+      image.onerror = () => {
+        if (loading === image) {
+          im = false;
+          render();
+        }
+      };
+      image.src = c.url;
+      render();
+    }
+    function mark(ctx, b, color, dash = [], line = 3) {
+      if (!b) return;
+      ctx.lineWidth = line;
+      ctx.strokeStyle = color;
+      ctx.setLineDash(dash);
+      ctx.strokeRect(...b);
+      ctx.setLineDash([]);
+    }
+    function patch(ctx, box, w, h, fit = false) {
+      ctx.fillStyle = "#090d12";
+      ctx.fillRect(0, 0, w, h);
+      if (!im) {
+        ctx.fillStyle = "white";
+        ctx.font = "17px system-ui";
+        ctx.fillText(
+          im === false ? "Original no disponible" : "Abriendo…",
+          8,
+          h / 2,
+        );
+        return;
+      }
+      if (fit) {
+        const scale = Math.min(w / box[2], h / box[3]);
+        const a = box[2] * scale,
+          b = box[3] * scale;
+        ctx.drawImage(im, ...box, (w - a) / 2, (h - b) / 2, a, b);
+      } else ctx.drawImage(im, ...box, 0, 0, w, h);
+    }
+    function overlay(ctx, r) {
+      const graph = r?.graph;
+      if (!graph || clean) return;
+      const points = new Map(
+        (graph.nodes || []).map(([n, k]) => [
+          n,
+          [(k % 7) * 80 + 40, Math.floor(k / 7) * 80 + 40],
+        ]),
+      );
+      const tile = (k) => [(k % 7) * 80, Math.floor(k / 7) * 80, 80, 80];
+      graph.foreground.forEach((v, k) => {
+        if ($("map").checked) {
+          ctx.fillStyle = v >= 0 ? "#00d99d" : "#3977e4";
+          ctx.globalAlpha =
+            (Math.min(1, Math.abs(v) * 14) * $("alpha").value) / 100;
+          ctx.fillRect(...tile(k));
+          ctx.globalAlpha = 1;
+        }
+        if ($("grid").checked) mark(ctx, tile(k), "#ffffff55", [], 1);
+      });
+      if (!$("graph").checked) return;
+      for (let [a, b, f, s] of graph.edges || []) {
+        if (
+          s < $("cut").value / 100 ||
+          (zone != null && a !== zone && b !== zone)
+        )
+          continue;
+        ctx.beginPath();
+        ctx.moveTo(...points.get(a));
+        ctx.lineTo(...points.get(b));
+        ctx.strokeStyle = "#ffffac";
+        ctx.lineWidth = 1 + 5 * f;
+        ctx.globalAlpha = 0.3 + 0.7 * s;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      for (let [id, pt] of points) {
+        ctx.beginPath();
+        ctx.arc(...pt, 17, 0, Math.PI * 2);
+        ctx.fillStyle = zone === id ? "#5ef7c6" : "#08141e";
+        ctx.fill();
+        ctx.strokeStyle = "white";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.font = "bold 19px system-ui";
+        ctx.fillStyle = zone === id ? "#08141e" : "white";
+        ctx.textAlign = "center";
+        ctx.fillText(id + 1, pt[0], pt[1] + 7);
+      }
+      ctx.textAlign = "left";
+    }
+    function render() {
+      if (!c) return;
+      const [w, h] = c.size,
+        b = chosen(),
+        r = at(selected),
+        gr = r?.graph,
+        point = gr?.nodes?.find((n) => n[0] === zone);
+      const photo = $("photo");
+      photo.width = w * 2;
+      photo.height = h * 2;
+      photo.style.maxWidth = zoom ? "none" : "100%";
+      photo.style.maxHeight = zoom ? "none" : "60vh";
+      let ctx = photo.getContext("2d");
+      ctx.scale(2, 2);
+      patch(ctx, [0, 0, w, h], w, h);
+      if (!clean) {
+        if ($("project").checked && r) {
+          ctx.save();
+          ctx.translate(b[0], b[1]);
+          ctx.scale(b[2] / 560, b[3] / 560);
+          overlay(ctx, r);
+          ctx.restore();
+        }
+        mark(ctx, c.old, "#ffbc68", [], 5);
+        mark(ctx, c.new, "#61f7c6", [], 2.5);
+        if (!eq(b, c.old) && !eq(b, c.new)) mark(ctx, b, "white", [6, 3]);
+        if (reveal) c.boxes.forEach((q) => mark(ctx, q, "#ff79a4", [8, 4], 3));
+        if (point) {
+          let [x, y, a, d] = b,
+            k = point[1];
+          mark(
+            ctx,
+            [
+              x + ((k % 7) * a) / 7,
+              y + (Math.floor(k / 7) * d) / 7,
+              a / 7,
+              d / 7,
+            ],
+            "white",
+            [],
+            2,
+          );
+        }
+      }
+      const crop = $("crop").getContext("2d");
+      patch(crop, b, 560, 560);
+      overlay(crop, r);
+      $("summary").textContent =
+        "Predicción · " +
+        c.label +
+        (reveal
+          ? "     /     Anotación · " +
+            c.truth +
+            "     /     Parts-2 " +
+            (c.joint.parts ? "✓" : "✗") +
+            "    →    Guiada " +
+            (c.joint.guided ? "✓" : "✗") +
+            (c.group === "absent" ? "   ·   Ninguna propuesta válida" : "")
+          : "");
+      $("reason").textContent =
+        (reasons[c.trace.reason] || c.trace.reason) +
+        ". " +
+        (c.trace.margin != null
+          ? "Ventaja del primer puesto frente a la caja inicial " +
+            num(c.trace.margin) +
+            ". "
+          : "") +
+        (reveal && c.change === "loss"
+          ? "Se perdió un acierto."
+          : reveal && c.change === "gain"
+            ? "Se recuperó un acierto."
+            : "");
+      $("region").textContent =
+        "Propuesta " + (selected + 1) + " · " + b.join(" / ");
+      $("val").textContent = ($("cut").value / 100).toFixed(2);
+      $("detail").textContent = !r
+        ? "Sin grafo para esta propuesta."
+        : (point
+            ? "Nodo " +
+              (zone + 1) +
+              " · fila " +
+              (1 + Math.floor(point[1] / 7)) +
+              ", columna " +
+              (1 + (point[1] % 7)) +
+              " · afinidad " +
+              num(point[2])
+            : "Selecciona un nodo para aislar sus enlaces") +
+          " · " +
+          r.support +
+          "/9 nodos · " +
+          (r.mirror ? "reflejado" : "directo") +
+          " · lección visual " +
+          r.id +
+          " · " +
+          (gr.examples || 0) +
+          " ejemplos en la plantilla. Sin atribución individual por nodo.";
+      $("ref").hidden = !reveal;
+      $("reveal").textContent = reveal
+        ? "Ocultar anotación"
+        : "Revelar anotación";
+      for (let [id, on] of Object.entries({
+        zoom,
+        clean,
+        reveal,
+        before: eq(c.old, b),
+        after: eq(c.new, b),
+      }))
+        $(id).setAttribute("aria-pressed", !!on);
+      const sorted = g()
+        .slice()
+        .sort((a, b) => b.score - a.score);
+      $("cards").replaceChildren(
+        ...c.regions.map((box, i) => {
+          const bt = document.createElement("button"),
+            pic = document.createElement("canvas"),
+            a = at(i);
+          bt.className = i === selected ? "on" : "";
+          pic.width = 180;
+          pic.height = 120;
+          patch(pic.getContext("2d"), box, 180, 120, true);
+          bt.append(
+            "P" + (i + 1) + (a ? "  ·  R" + (sorted.indexOf(a) + 1) : ""),
+            pic,
+          );
+          let messages = [
+            eq(box, c.old) ? "Parts-2" : "",
+            eq(box, c.new) ? "Guiada" : "",
+            ...(a
+              ? [
+                  "Total " + num(a.score),
+                  "Simil. " + num(a.similarity),
+                  "Atención " + num(a.activation),
+                  "Aspecto " + num(a.appearance),
+                  "Acuerdo " + num(a.coherence),
+                ]
+              : ["Sin voto"]),
+            reveal ? "IoU " + num(c.ious[i]) : "",
+          ];
+          for (let s of messages.filter(Boolean)) {
+            let line = document.createElement("div");
+            line.textContent = s;
+            bt.append(line);
+          }
+          bt.onclick = () => inspect(i);
+          return bt;
+        }),
+      );
+    }
+    function inspect(i) {
+      if (i < 0) return;
+      selected = i;
+      zone = null;
+      clean = false;
+      render();
+    }
+    $("crop").onclick = (e) => {
+      if (!c || clean || !$("graph").checked) return;
+      const rect = e.target.getBoundingClientRect(),
+        x = ((e.clientX - rect.left) * 560) / rect.width,
+        y = ((e.clientY - rect.top) * 560) / rect.height;
+      const hit = at(selected)?.graph?.nodes?.find(
+        ([n, k]) =>
+          Math.hypot(
+            x - ((k % 7) * 80 + 40),
+            y - (Math.floor(k / 7) * 80 + 40),
+          ) < 32,
+      );
+      zone = hit && hit[0] !== zone ? hit[0] : null;
+      render();
+    };
+    $("pick").onchange = () => load($("pick").selectedIndex);
+    $("prev").onclick = () => load($("pick").selectedIndex - 1);
+    $("next").onclick = () => load($("pick").selectedIndex + 1);
+    $("before").onclick = () =>
+      inspect(c.regions.findIndex((b) => eq(b, c.old)));
+    $("after").onclick = () =>
+      inspect(c.regions.findIndex((b) => eq(b, c.new)));
+    $("reveal").onclick = () => {
+      reveal = !reveal;
+      render();
+    };
+    $("clean").onclick = () => {
+      clean = !clean;
+      render();
+    };
+    $("zoom").onclick = () => {
+      zoom = !zoom;
+      render();
+    };
+    for (let id of ["cut", "alpha", "graph", "grid", "map", "project"])
+      $(id).oninput = render;
+    $("panel").onchange = $("filter").onchange = filter;
+    for (const entry of $("panel").options)
+      entry.disabled =
+        !!entry.value && !rows.some((r) => r.panel === entry.value);
+    $("panel").value = rows[0].panel;
+    filter();
+  </script>
+</html>

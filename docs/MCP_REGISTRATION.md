@@ -20,7 +20,7 @@
 14. `flowsight_timeline_scan` — percepción temporal sobre videos (`.mp4/.mkv/.webm`) o secuencias ordenadas de capturas con salto de frames estáticos y eventos con timestamp.
 15. `flowsight_recall` — recupera ejemplos RGB-D del [índice sintético local](../bench/GUIA.md#buscar-escenas-por-estructura). Con `structure_only=true` y una referencia (`like_id`, `boxes` o `image_path`) compara la geometría sin usar el color para ordenar los resultados.
 16. `visual_teach` guarda un ejemplo positivo confirmado.
-17. `visual_recall` propone zonas y busca en memoria. Con `propose_only=true` no consulta ejemplos individuales. `locator=auto` usa el ajuste agregado a partir de ocho imágenes distintas con cajas positivas. `locator=baseline` conserva el método anterior. Consulta [Atención aprendida](../bench/GUIA.md#atención-aprendida).
+17. `visual_recall` propone zonas y busca en memoria. Con `propose_only=true` no consulta ejemplos individuales. `locator=auto` usa el ajuste agregado a partir de ocho imágenes distintas con cajas positivas. `locator=baseline` conserva el método anterior. Con atención aprendida, `selector=context` revisa la primera caja sin reordenar las etiquetas. `selector=legacy` conserva la selección inicial y `selector=auto` usa la segunda etapa solo en memorias aprobadas. Consulta [selección y consolidación](../bench/GUIA.md#selección-de-regiones-y-consolidación).
 18. `visual_reject` guarda un falso positivo confirmado para una etiqueta y región.
 19. `visual_verify` contrasta una etiqueta con positivos y contraejemplos.
 20. `visual_forget` retira el vector indicado y preserva la procedencia.

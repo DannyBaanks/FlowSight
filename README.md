@@ -192,6 +192,8 @@ Descarga una vez el extractor MobileNetV2 con `python3 flowsight_memory.py fetch
 
 Las escrituras requieren `confirmed=true`. El cliente debe obtener esa confirmación. A partir de ocho fotos distintas con cajas positivas, `locator=auto` puede ordenar regiones con el ajuste aprendido. Los ejemplos y contraejemplos viven en SQLite local. Los pesos del extractor permanecen fijos.
 
+Con `selector="context"`, `visual_recall` contrasta la primera ubicación con otras regiones de la foto y con ejemplos de la misma clase. La [validación por fotografía](bench/GUIA.md#selección-de-regiones-y-consolidación) compara una memoria candidata con la anterior antes de habilitar este ajuste automático en una copia nueva.
+
 [Guía de correcciones](bench/GUIA.md#memoria-visual-por-correcciones) · [Atención aprendida](bench/GUIA.md#atención-aprendida) · [Prueba con 100 fotos](bench/GUIA.md#repetir-la-prueba-de-100-fotos)
 
 </details>
