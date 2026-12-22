@@ -1583,3 +1583,14 @@ done
 ```
 
 Cada panel guarda `raw.jsonl`, `plan.json` y `report.json`. El evaluador compara la respuesta MCP con la llamada directa en el primer cambio y en la primera conservación. Los paneles 9 y 10 quedan identificados como evaluados para futuros experimentos.
+
+## 22 de diciembre de 2026 · Varias instancias: lo que todavía no funciona
+
+Se intentó devolver una caja por cada objeto de la clase predicha, además de la principal. No se integró ninguna opción, porque ninguna regla alcanzó una precisión útil. Estas mediciones usan las 472 fotos de los siete paneles de desarrollo (cinco históricos más el 7 y el 8) con la etiqueta correcta. COCO marca 835 objetos de la clase objetivo en ellas. La caja principal cubre 227 con IoU ≥ 0,50.
+
+* **Candidatas existentes.** En las 169 fotos con dos o más objetos, alguna candidata de Recurrent-3 cubre 268 de 532 objetos. Tras suprimir solapes (IoU ≥ 0,30), solo 157 de 2.236 candidatas extra coinciden con un objeto nuevo y 316 se quedan entre 0,30 y 0,50. Una regla logística sobre las señales de `ranked`, validada por foto en cinco partes, añadió como mucho 13 objetos con 5 errores.
+* **Manchas del mapa de clase.** Un mapa de similitud de 20 × 20 celdas sobre la foto completa, separado en componentes, añadió en el mejor caso 26 objetos con 150 errores.
+* **Separar cajas que juntan varios objetos.** En 39 de los 245 fallos de la caja principal, la caja contenía dos o más objetos. Sustituirla por la mejor candidata interior cuando había al menos dos no solapadas dio como mucho 11 ganancias y 8 pérdidas, o 31 y 30.
+* **Ajustar también las candidatas extra.** Aplicar `edges` a las tres primeras extra sube las que coinciden de 149 a 205. Con una regla validada igual que antes, se añaden 35 objetos con 29 errores: la cobertura pasa del 27,2 % al 31,4 %, pero la mitad de las cajas extra no corresponde a un objeto. Cuesta alrededor de 1 s más por foto.
+
+El cuello de botella es verificar si una caja contiene un objeto completo de la clase, no proponerla. Los scripts de estas pruebas quedaron en la carpeta privada `instances-1222` y no se publican porque no producen una opción utilizable.
