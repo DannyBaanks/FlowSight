@@ -92,7 +92,8 @@ def install(memory, out, coefficients, receipt):
         raise ValueError("reference snapshot changed")
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     file = out / "memory.sqlite"
-    with file.open("xb") as fp:
+    # Private regardless of the caller's umask; O_EXCL never replaces a file.
+    with os.fdopen(os.open(file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as fp:
         fp.write(raw)
     with closing(sqlite3.connect(file)) as db, db:
         db.execute("PRAGMA trusted_schema=OFF")
