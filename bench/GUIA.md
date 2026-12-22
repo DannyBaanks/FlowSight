@@ -1696,3 +1696,22 @@ Para comparar con los modos anteriores se ejecutó también `edges` sobre las mi
 Frente a `edges`, `verify` ganó 9 aciertos y perdió 2 (intervalo bootstrap emparejado del 95 % de +0,5 a +7,0 puntos; prueba de signos p = 0,065). Frente a `ranked` ganó 22 y perdió 7 (+2,5 a +13,0; p = 0,008). El cambio de caja por sí solo ganó 13 y perdió 5 frente a `ranked`. A diferencia de los paneles 15 y 16, aquí sí perdió algunos aciertos. La dirección se repite, pero esta segunda comparación se hizo después de elegir la regla en los paneles 15 y 16, sobre fotos que ya se habían usado para `instances`.
 
 Para repetir, usa el bloque de `verify` con `bench/instances_eval.py` y los planes 17 y 18, añadiendo `--exclude` para los paneles 15 y 16. Los scripts del análisis de desarrollo y de la comparación quedaron en la carpeta privada `verifier-1222`.
+
+## 22 de diciembre de 2026 · `verify` como opción automática
+
+Con `selector` y `locator` en `auto` (sus valores por omisión), una foto completa sin etiqueta y sin caja usa ahora `selector="verify"` con `locator="multiscale"`. La respuesta lo indica en `auto`. Hace falta que la memoria tenga atención y cobertura entrenadas, vistas enlazadas confirmadas y máscaras de partes, todo lo que necesita `verify`. Si falta algo, la consulta sigue el camino automático anterior, igual que cuando se pasa una etiqueta, una caja o `propose_only`. Para pedir el comportamiento anterior a mano, usa `selector="context"` o `"legacy"`.
+
+Los objetos de clases sin cabeza del verificador (fuera de las ocho entrenadas) conservan la caja de `ranked`: no se cambia la caja ni se ajustan sus bordes. Una escena se trata igual.
+
+### Frente al camino automático anterior
+
+El camino anterior (`context`, que es la política guardada en la memoria de experimentos, con `locator="auto"`) nunca se había medido en estas reservas. Se ejecutó sobre las mismas 400 fotos de los paneles 15 a 18.
+
+| Paneles | Anterior | `verify` | Ganados | Perdidos | Etiqueta correcta antes → ahora | Mediana por foto |
+|---|---:|---:|---:|---:|---:|---|
+| 15 y 16 | 47 | 77 | 40 | 10 | 113 → 121 | 0,36 s → 2,1 s |
+| 17 y 18 | 49 | 81 | 39 | 7 | 119 → 124 | 0,35 s → ~2,1 s |
+
+Las dos diferencias son claras (prueba de signos p < 0,001). El coste es el tiempo: cada consulta automática tarda unas seis veces más. Parte de la mejora viene de la cadena Recurrent-3, que también cambia algunas etiquetas, y no solo del verificador. En los paneles 17 y 18 se midió `instances`, que tarda 6,0 s. La cifra de `verify` en esos paneles se toma de los paneles 15 y 16, porque la caja principal es la misma.
+
+La memoria diaria de esta máquina todavía no tiene cobertura entrenada, así que en ella las consultas automáticas no cambian.

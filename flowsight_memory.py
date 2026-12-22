@@ -522,6 +522,26 @@ def _candidates(rows, sha, boxes, full, scores, label, used):
     return hits, blocked, alternatives
 
 
+def verify_ready():
+    """True when the memory has everything verify needs.
+
+    That is a fitted attention and coverage for multiscale, plus the confirmed
+    multi-view lessons and object masks that linked and parts read.
+    """
+    try:
+        with database() as db:
+            return bool(
+                db is not None
+                and attention.fitted(db) is not None
+                and coverage.fitted(db) is not None
+                and linked.available(db)
+                and parts.available(db)
+            )
+    except ValueError:
+        # coverage.fitted raises on an untrained snapshot: keep the old path.
+        return False
+
+
 def selector_modes(selector):
     """Stages behind each arbitrated selector.
 
@@ -559,6 +579,17 @@ def recall(
     if propose_only and (box is not None or label):
         raise ValueError("blind proposals take only an image")
     sha, im = load(image_path, box)
+    defaulted = (
+        selector == "auto"
+        and locator == "auto"
+        and box is None
+        and not label
+        and not propose_only
+        and verify_ready()
+    )
+    if defaulted:
+        # verify-1 replaced the auto choice on unlabeled full photos (22 Dec 2026).
+        selector, locator = "verify", "multiscale"
     requested = selector
     arbitrate, check_whole, refine_edges, list_objects = selector_modes(selector)
     if arbitrate:
@@ -813,6 +844,8 @@ def recall(
                     )[0],
                 )
                 result["instances"] = info | {"boxes": found}
+    if defaulted:
+        result["auto"] = {"selector": "verify", "locator": "multiscale"}
     result["status"] = "HYPOTHESIS" if hits else "UNKNOWN"
     if blocked:
         result["counterexample"] = max(blocked, key=lambda x: x["similarity"])

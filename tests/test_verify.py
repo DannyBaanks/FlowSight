@@ -115,3 +115,41 @@ def test_recall_rejects_instances_with_hints(tmp_path):
     Image.new("RGB", (32, 32)).save(path)
     with pytest.raises(ValueError, match="instances requires multiscale"):
         visual.recall(str(path), selector="instances", locator="grid")
+
+
+def test_auto_keeps_old_path_without_fitted_memory(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLOWSIGHT_VISUAL_DIR", str(tmp_path / "empty"))
+    assert visual.verify_ready() is False
+    seen = {}
+
+    def fake_locate(im, locator, fit):
+        seen["locator"] = locator
+        return [], {"locator": locator}, None
+
+    monkeypatch.setattr(visual, "_locate", fake_locate)
+    path = tmp_path / "a.png"
+    Image.new("RGB", (64, 64)).save(path)
+    result = visual.recall(str(path))
+    assert seen["locator"] == "auto"
+    assert "auto" not in result and result["status"] == "UNKNOWN"
+
+
+def test_auto_switches_to_verify_when_ready(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(visual, "verify_ready", lambda: True)
+
+    def fake_locate(im, locator, fit):
+        seen["locator"] = locator
+        return [], {"locator": locator}, None
+
+    monkeypatch.setattr(visual, "_locate", fake_locate)
+    monkeypatch.setattr(visual.linked, "read", lambda db, rows: [])
+    monkeypatch.setattr(visual.parts, "read", lambda db, rows: [])
+    monkeypatch.setenv("FLOWSIGHT_VISUAL_DIR", str(tmp_path / "empty"))
+    path = tmp_path / "a.png"
+    Image.new("RGB", (64, 64)).save(path)
+    visual.recall(str(path))
+    assert seen["locator"] == "multiscale"
+    seen.clear()
+    visual.recall(str(path), box=[0, 0, 32, 32])
+    assert seen == {}  # a supplied box keeps the old path (no locator call)
