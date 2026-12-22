@@ -63,7 +63,10 @@ def verified(path):
                 yield checked
         return
     with path.open("rb") as fp:
-        if hashlib.file_digest(fp, "sha256").hexdigest() != SHA:
+        digest = hashlib.sha256()  # hashlib.file_digest needs Python 3.11
+        for block in iter(lambda: fp.read(1048576), b""):
+            digest.update(block)
+        if digest.hexdigest() != SHA:
             raise ValueError("incorrect source shard")
         fp.seek(0)
         yield fp
