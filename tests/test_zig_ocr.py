@@ -43,6 +43,27 @@ def test_code_spacing_and_horizontal_strokes(font_name, size):
     assert [item["text"] for item in result["items"]] == lines
 
 
+@pytest.mark.skipif(not _has_zig_ocr(), reason="requires Zig OCR")
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+@pytest.mark.parametrize("size", [36, 48, 64, 96])
+@pytest.mark.parametrize("font_name", ["DejaVuSans", "LiberationSans-Bold", "NotoSans-Regular"])
+def test_large_titles_are_read_without_hurting_the_small_text(font_name, size, dark):
+    """Letters taller than the 40 px component limit came back as fragments or nothing at all."""
+    fonts = os.path.join(os.path.dirname(__file__), "..", "zig_ocr", "fonts")
+    title = ImageFont.truetype(os.path.join(fonts, font_name + ".ttf"), size)
+    small = ImageFont.truetype(os.path.join(fonts, "DejaVuSans.ttf"), 14)
+    im = Image.new("RGB", (size * 14, size * 3 + 60), "#1e1f22" if dark else "white")
+    draw = ImageDraw.Draw(im)
+    ink = "#dddddd" if dark else "black"
+    draw.text((20, 20), "Abrir carpeta", font=title, fill=ink)
+    draw.text((20, size * 2 + 50), "Guardar cambios antes de salir", font=small, fill=ink)
+    items = flowsight_ocr.run_ocr(np.asarray(im), 0, 0, "titles", backend="zig")["items"]
+    assert [item["text"] for item in items] == ["Abrir carpeta", "Guardar cambios antes de salir"]
+    x0, y0, x1, y1 = items[0]["bbox"]
+    box = draw.textbbox((20, 20), "Abrir carpeta", font=title)
+    assert max(abs(a - b) for a, b in zip((x0, y0, x1, y1), box)) <= 8
+
+
 @pytest.mark.skipif(not _has_zig_ocr(), reason="flowsight-ocr-zig binary or atlas.fsoa not built")
 def test_zig_ocr_reads_spanish_punctuation_and_spacing():
     img = Image.new("RGB", (800, 160), (12, 18, 26))
