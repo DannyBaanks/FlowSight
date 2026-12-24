@@ -1491,11 +1491,11 @@ fn disambiguatePhrase(glyphs: []MatchedGlyph, space_gap: f32, ref_top: f32, ref_
             }
         }
 
-        // 0e) Word-initial 'I' followed by a lowercase vowel is an 'l' (Iocalhost, Iado): English and
+        // 0e) Word-initial 'I' followed by a lowercase vowel is an 'l' (Iocalhost, Iado, Iibre): English and
         //     Spanish words starting with I take a consonant next (In, Is, It, Idioma, Importar).
         if (g.cp == 'I' and !has_left and has_right and !near_digit) {
             switch (right_cp) {
-                'a', 'e', 'o', 'u' => {
+                'a', 'e', 'i', 'o', 'u', 0x00ED => {
                     g.cp = 'l';
                     continue;
                 },
@@ -1634,6 +1634,53 @@ fn disambiguatePhrase(glyphs: []MatchedGlyph, space_gap: f32, ref_top: f32, ref_
             }
         }
     }
+}
+
+/// Settle look-alikes that only the whole word can tell apart. 'I', 'l', '|' and a solid '!' normalize to one
+/// stem, and c/C, o/O, v/V... differ only in height, so an ALL-CAPS word came back as lSYCODE, !SYCODE or
+/// DlvlDlR. A word whose other letters are capitals takes 'I' for its stems and capitals for its cap-height
+/// pairs. Two-letter words ending in a stem are left alone: 'Al' and 'El' are as common as 'AI'.
+fn resolveCapsWords(glyphs: []MatchedGlyph, space_gap: f32) void {
+    var start: usize = 0;
+    while (start < glyphs.len) {
+        var end = start + 1;
+        while (end < glyphs.len and glyphs[end].gap_before < space_gap * 1.15) end += 1;
+        const word = glyphs[start..end];
+        start = end;
+
+        var cap_h: u32 = 0;
+        for (word) |g| {
+            if (isAsciiUpper(g.cp) and g.cp != 'I' and g.cp < 0x80) cap_h = @max(cap_h, g.height);
+        }
+        if (cap_h == 0) continue;
+        var capitals: usize = 0;
+        const all_caps = for (word) |g| {
+            if (isCapsStem(g)) continue;
+            if (isAsciiDigit(g.cp)) break false;
+            if (isAsciiUpper(g.cp) or isCapHeightPair(g, cap_h)) {
+                capitals += 1;
+            } else if (isAsciiLower(g.cp)) break false;
+        } else true;
+        if (!all_caps) continue;
+        const leading_stem = isCapsStem(word[0]) and word.len >= 2 and isAsciiUpper(word[1].cp);
+        for (word) |*g| {
+            if (isCapsStem(g.*)) {
+                if (capitals >= 2 or leading_stem) g.cp = 'I';
+            } else if (capitals >= 2 and isCapHeightPair(g.*, cap_h)) {
+                g.cp -= 32;
+            }
+        }
+    }
+}
+
+fn isCapsStem(g: MatchedGlyph) bool {
+    // A real '!' has a blank row above its dot, so its row coverage stays lower.
+    return g.cp == 'I' or g.cp == 'l' or g.cp == '|' or (g.cp == '!' and g.row_cov >= 0.95);
+}
+
+/// Lowercase letter that shares its shape with its capital and is as tall as the word's capitals.
+fn isCapHeightPair(g: MatchedGlyph, cap_h: u32) bool {
+    return isAsciiLower(g.cp) and isHeightOnlyCasePair(g.cp) and g.height * 10 >= cap_h * 9;
 }
 
 fn isTightRightPunct(cp: u32) bool {
@@ -1959,6 +2006,7 @@ fn bandWorkerRun(ctx: *BandWorkerCtx) void {
             // Contextual disambiguation (2 passes so cascaded pairs resolve cleanly)
             disambiguatePhrase(matched.items, space_gap, ref_top, ref_bot);
             disambiguatePhrase(matched.items, space_gap, ref_top, ref_bot);
+            resolveCapsWords(matched.items, space_gap);
 
             for (matched.items, 0..) |mg, gi| {
                 if (gi > 0) {
@@ -3030,4 +3078,38 @@ test "mergeCoarseLine replaces broken fragments and keeps confident small lines"
     try mergeCoarseLine(gpa, &lines, try testLine(gpa, "p1e", .{ 0, 200, 30, 214 }, 99, 2));
     try std.testing.expectEqualStrings("menu", lines.items[0].text);
     try std.testing.expectEqualStrings("pie", lines.items[2].text);
+}
+
+test "resolveCapsWords reads stems as 'I' only in all-caps words" {
+    const g = struct {
+        fn word(text: []const u8, out: []MatchedGlyph) []MatchedGlyph {
+            for (text, out[0..text.len]) |c, *m| m.* = .{
+                .cp = c,
+                .score = 0.9,
+                .second_cp = 0,
+                .second_score = 0,
+                .gap_before = 1,
+                .width = 5,
+                .height = 12,
+                .row_cov = if (c == '!') 1.0 else 0.98,
+            };
+            return out[0..text.len];
+        }
+    };
+    var buf: [8]MatchedGlyph = undefined;
+    const cases = [_][2][]const u8{
+        .{ "lSYCODE", "ISYCODE" }, .{ "!SYCODE", "ISYCODE" }, .{ "Dlv", "DIV" },
+        .{ "lD", "ID" },           .{ "Al", "Al" },           .{ "Click", "Click" },
+        .{ "HTMl5", "HTMl5" },
+    };
+    for (cases) |case| {
+        const w = g.word(case[0], &buf);
+        resolveCapsWords(w, 4.0);
+        for (case[1], w) |want, got| try std.testing.expectEqual(@as(u32, want), got.cp);
+    }
+    // A real '!' keeps the blank row above its dot.
+    const alto = g.word("ALTO!", &buf);
+    alto[4].row_cov = 0.8;
+    resolveCapsWords(alto, 4.0);
+    try std.testing.expectEqual(@as(u32, '!'), alto[4].cp);
 }

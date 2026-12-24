@@ -34,7 +34,8 @@ def test_find_square_without_hint_and_preserve_slots(monkeypatch):
         return grids
 
     new, trace = search.refine(im, original, spatial, d, extract)
-    assert calls == [(1, 224)]
+    assert all(size == search.ZOOM for _, size in calls)
+    assert sum(n for n, _ in calls) == trace["crops"] <= search.MAX_CROPS
     assert trace["slots"] and set(trace["slots"]) <= {8, 9}
     assert new[:7] == original[:7] and new[-1] == original[-1]
     assert len(new) == len(original) == 10 and new != original

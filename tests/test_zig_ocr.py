@@ -64,6 +64,21 @@ def test_large_titles_are_read_without_hurting_the_small_text(font_name, size, d
     assert max(abs(a - b) for a, b in zip((x0, y0, x1, y1), box)) <= 8
 
 
+@pytest.mark.skipif(not _has_zig_ocr(), reason="requires Zig OCR")
+@pytest.mark.parametrize("size", [14, 20, 40, 56])
+@pytest.mark.parametrize("font_name", ["DejaVuSans", "NotoSans-Regular"])
+def test_capital_i_in_all_caps_words_is_not_read_as_l_or_bang(font_name, size):
+    font_path = os.path.join(os.path.dirname(__file__), "..", "zig_ocr", "fonts", font_name + ".ttf")
+    font = ImageFont.truetype(font_path, size)
+    lines = ["ISYCODE", "IDIOMA", "salida libre"]
+    im = Image.new("RGB", (size * 14, size * 7), "#1e1f22")
+    draw = ImageDraw.Draw(im)
+    for i, line in enumerate(lines):
+        draw.text((20, 10 + i * size * 2), line, font=font, fill="#dddddd")
+    result = flowsight_ocr.run_ocr(np.asarray(im), 0, 0, "caps", backend="zig")
+    assert [item["text"] for item in result["items"]] == lines
+
+
 @pytest.mark.skipif(not _has_zig_ocr(), reason="flowsight-ocr-zig binary or atlas.fsoa not built")
 def test_zig_ocr_reads_spanish_punctuation_and_spacing():
     img = Image.new("RGB", (800, 160), (12, 18, 26))
