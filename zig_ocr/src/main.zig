@@ -74,6 +74,8 @@ const OcrLine = struct {
     mean_conf: f32,
     min_conf: f32,
     periodic_strokes: bool,
+    /// Downscale factor this line was read at (1 = native); its box is always in native pixels.
+    scale: u32 = 1,
     text: []u8,
 
     fn observed(self: OcrLine, threshold: f32) bool {
@@ -2031,6 +2033,7 @@ const StageTiming = struct {
     cc_ms: f64 = 0,
     band_ms: f64 = 0,
     match_ms: f64 = 0,
+    coarse_ms: f64 = 0,
 };
 
 fn recognizeLines(
@@ -2040,6 +2043,7 @@ fn recognizeLines(
     fg: []const u8,
     mask: []u8,
     atlas: Atlas,
+    min_line_h: u32,
     timing: *StageTiming,
 ) !std.ArrayList(OcrLine) {
     const t_cc0 = std.Io.Clock.now(.awake, io);
@@ -2208,7 +2212,7 @@ fn recognizeLines(
     defer gpa.free(band_order);
     var active_cnt: usize = 0;
     for (bands.items, 0..) |b, bi| {
-        if (!b.merged and b.indices.items.len > 0) {
+        if (!b.merged and b.indices.items.len > 0 and b.y1 - b.y0 >= min_line_h) {
             band_order[active_cnt] = bi;
             active_cnt += 1;
         }
@@ -2257,6 +2261,194 @@ fn recognizeLines(
     timing.match_ms = @as(f64, @floatFromInt(t_m1.nanoseconds - t_m0.nanoseconds)) / 1_000_000.0;
 
     return lines_out;
+}
+
+/// Downscales tried after native resolution. The glyph matcher only sees components up to 44x40 px and
+/// estimates the background per 16x16 tile, so letters taller than ~32 px break up at native size; the same
+/// letters downscaled fall back inside the range where the atlas matches well.
+const COARSE_FACTORS = [_]u32{ 2, 3, 4, 6 };
+/// Minimum height, in downscaled pixels, of a line worth matching in a downscaled pass.
+const COARSE_MIN_LINE_H: u32 = 9;
+const COARSE_MIN_CONF: f32 = 72.0;
+/// Points of corrected confidence a downscaled reading needs over a native one.
+const COARSE_MARGIN: f32 = 3.0;
+/// A single native reading this confident is kept unless the coarser one adds text.
+const COARSE_KEEP_CONF: f32 = 84.0;
+
+/// Box-average downscale; the right/bottom remainder narrower than one block is dropped.
+fn downscaleGray(comptime factor: u32, src: PgmImage, out: []u8, row_sums: []u16) PgmImage {
+    const w: usize = src.width / factor;
+    const h: usize = src.height / factor;
+    const area = factor * factor;
+    const sums = row_sums[0 .. w * factor];
+    for (0..h) |y| {
+        @memset(sums, 0);
+        for (0..factor) |dy| {
+            const row = src.pixels[(y * factor + dy) * src.width ..][0..sums.len];
+            for (sums, row) |*s, p| s.* += p;
+        }
+        for (out[y * w ..][0..w], 0..) |*o, x| {
+            var sum: u32 = area / 2;
+            inline for (0..factor) |dx| sum += sums[x * factor + dx];
+            o.* = @intCast(sum / area);
+        }
+    }
+    return .{ .width = @intCast(w), .height = @intCast(h), .pixels = out[0 .. w * h] };
+}
+
+/// Confidence corrected by how far the matched line height sits from the range the atlas reads best
+/// (~11-22 px): outside it, broken or blurred glyphs still score well against the wrong template.
+fn lineQuality(ln: OcrLine) f32 {
+    const h: f32 = @as(f32, @floatFromInt(ln.y1 - ln.y0)) / @as(f32, @floatFromInt(ln.scale));
+    const off = if (h > 22.0) h - 22.0 else if (h < 11.0) (11.0 - h) * 4.0 else 0.0;
+    return ln.mean_conf - @min(off, 30.0);
+}
+
+fn countAlnum(text: []const u8) u32 {
+    var n: u32 = 0;
+    for (text) |c| {
+        if (std.ascii.isAlphanumeric(c)) n += 1;
+    }
+    return n;
+}
+
+fn lineCenterInside(inner: OcrLine, outer: OcrLine) bool {
+    const cx = (inner.x0 + inner.x1) / 2;
+    const cy = (inner.y0 + inner.y1) / 2;
+    return cx >= outer.x0 and cx < outer.x1 and cy >= outer.y0 and cy < outer.y1;
+}
+
+/// Lines already read well inside the atlas range: a coarser pass cannot improve them, so it skips them.
+fn isSettled(ln: OcrLine) bool {
+    return (ln.y1 - ln.y0) <= 22 * ln.scale and ln.mean_conf >= 80.0 and countAlnum(ln.text) >= 4;
+}
+
+fn clearBox(mask: []u8, w: u32, h: u32, ln: OcrLine, factor: u32) void {
+    const x0 = @min(ln.x0 / factor, w);
+    const x1 = @min((ln.x1 + factor - 1) / factor, w);
+    const y1 = @min((ln.y1 + factor - 1) / factor, h);
+    var y = ln.y0 / factor;
+    while (y < y1) : (y += 1) @memset(mask[@as(usize, y) * w + x0 .. @as(usize, y) * w + x1], 0);
+}
+
+fn visibleBytes(text: []const u8) u32 {
+    var n: u32 = 0;
+    for (text) |c| {
+        if (c != ' ') n += 1;
+    }
+    return n;
+}
+
+/// Offer one line read at a coarser scale (native coordinates) to the result. It replaces the lines it
+/// overlaps only when it reads them clearly better without losing text. Takes ownership of `cand.text`.
+fn mergeCoarseLine(gpa: std.mem.Allocator, lines: *std.ArrayList(OcrLine), cand: OcrLine) !void {
+    var weighted: f32 = 0;
+    var chars: u32 = 0;
+    var covered: u32 = 0;
+    var margin: f32 = 0;
+    var sole: ?OcrLine = null;
+    for (lines.items) |ln| {
+        if (lineCenterInside(ln, cand) or lineCenterInside(cand, ln)) {
+            const n = @max(1, countAlnum(ln.text));
+            weighted += lineQuality(ln) * @as(f32, @floatFromInt(n));
+            chars += n;
+            covered += 1;
+            sole = ln;
+            if (ln.scale == 1) margin = COARSE_MARGIN;
+        }
+    }
+    // One confident native reading of near-normal height already explains the line: at the same length a
+    // coarser pass could only trade look-alikes (5/S, 0/O), and with fewer characters and fewer spaces it
+    // is fusing words.
+    const keep = if (covered == 1 and sole.?.scale == 1 and sole.?.y1 - sole.?.y0 <= 32 and
+        sole.?.mean_conf >= COARSE_KEEP_CONF)
+    blk: {
+        const had = visibleBytes(sole.?.text);
+        const has = visibleBytes(cand.text);
+        break :blk has == had or (has < had and cand.text.len - has < sole.?.text.len - had);
+    } else false;
+    if (keep) {
+        gpa.free(cand.text);
+        return;
+    }
+    if (chars > 0) {
+        const current = weighted / @as(f32, @floatFromInt(chars));
+        if (lineQuality(cand) < current + margin or countAlnum(cand.text) * 10 < chars * 6) {
+            gpa.free(cand.text);
+            return;
+        }
+    }
+    var kept: usize = 0;
+    for (lines.items) |ln| {
+        if (lineCenterInside(ln, cand) or lineCenterInside(cand, ln)) {
+            gpa.free(ln.text);
+        } else {
+            lines.items[kept] = ln;
+            kept += 1;
+        }
+    }
+    lines.items.len = kept;
+    var at: usize = 0;
+    while (at < lines.items.len and lines.items[at].y0 <= cand.y0) at += 1;
+    errdefer gpa.free(cand.text);
+    try lines.insert(gpa, at, cand);
+}
+
+/// Native-resolution OCR plus the downscaled passes that recover large text (titles, headings).
+fn recognizeAllScales(
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    img: PgmImage,
+    fg: []const u8,
+    mask: []u8,
+    atlas: Atlas,
+    timing: *StageTiming,
+) !std.ArrayList(OcrLine) {
+    var lines = try recognizeLines(gpa, io, img, fg, mask, atlas, 0, timing);
+    errdefer {
+        for (lines.items) |ln| gpa.free(ln.text);
+        lines.deinit(gpa);
+    }
+    const t0 = std.Io.Clock.now(.awake, io);
+    const row_sums = try gpa.alloc(u16, img.width);
+    defer gpa.free(row_sums);
+    inline for (COARSE_FACTORS) |factor| {
+        const w = img.width / factor;
+        const h = img.height / factor;
+        if (w < 16 or h < 16) break;
+        const n = @as(usize, w) * h;
+        const buf = try gpa.alloc(u8, n * 3);
+        defer gpa.free(buf);
+        const small = downscaleGray(factor, img, buf[0..n], row_sums);
+        const small_fg = buf[n .. 2 * n];
+        const small_mask = buf[2 * n ..];
+        computeForegroundInto(small, small_fg, small_mask);
+        for (lines.items) |ln| {
+            if (isSettled(ln)) clearBox(small_mask, small.width, small.height, ln, factor);
+        }
+        var small_timing = StageTiming{};
+        var found = try recognizeLines(gpa, io, small, small_fg, small_mask, atlas, COARSE_MIN_LINE_H, &small_timing);
+        defer found.deinit(gpa);
+        for (found.items, 0..) |ln, i| {
+            errdefer for (found.items[i + 1 ..]) |rest| gpa.free(rest.text);
+            if (ln.y1 - ln.y0 < COARSE_MIN_LINE_H or !ln.observed(COARSE_MIN_CONF) or
+                countAlnum(ln.text) < 2 or countAlnum(ln.text) * 2 < ln.text.len)
+            {
+                gpa.free(ln.text);
+                continue;
+            }
+            var cand = ln;
+            cand.scale = factor;
+            cand.x0 *= factor;
+            cand.y0 *= factor;
+            cand.x1 *= factor;
+            cand.y1 *= factor;
+            try mergeCoarseLine(gpa, &lines, cand);
+        }
+    }
+    const t1 = std.Io.Clock.now(.awake, io);
+    timing.coarse_ms = @as(f64, @floatFromInt(t1.nanoseconds - t0.nanoseconds)) / 1_000_000.0;
+    return lines;
 }
 
 fn writeJsonEscaped(w: *std.Io.Writer, s: []const u8) !void {
@@ -2399,7 +2591,7 @@ fn runServe(gpa: std.mem.Allocator, io: std.Io, atlas: Atlas, global_profile: bo
         const t_fg1 = std.Io.Clock.now(.awake, io);
 
         var stage_timing = StageTiming{};
-        var lines = try recognizeLines(gpa, io, img, fg_buf[0..n_pixels], mask_buf[0..n_pixels], atlas, &stage_timing);
+        var lines = try recognizeAllScales(gpa, io, img, fg_buf[0..n_pixels], mask_buf[0..n_pixels], atlas, &stage_timing);
         defer {
             for (lines.items) |ln| gpa.free(ln.text);
             lines.deinit(gpa);
@@ -2415,8 +2607,8 @@ fn runServe(gpa: std.mem.Allocator, io: std.Io, atlas: Atlas, global_profile: bo
             var pbuf: [512]u8 = undefined;
             var pw = std.Io.File.stderr().writer(io, &pbuf);
             try pw.interface.print(
-                "SERVE_PROFILE read={d:.2}ms rgb+fg={d:.2}ms cc={d:.2}ms band={d:.2}ms match={d:.2}ms total={d:.2}ms\n",
-                .{ read_ms, fg_ms, stage_timing.cc_ms, stage_timing.band_ms, stage_timing.match_ms, total_ms },
+                "SERVE_PROFILE read={d:.2}ms rgb+fg={d:.2}ms cc={d:.2}ms band={d:.2}ms match={d:.2}ms coarse={d:.2}ms total={d:.2}ms\n",
+                .{ read_ms, fg_ms, stage_timing.cc_ms, stage_timing.band_ms, stage_timing.match_ms, stage_timing.coarse_ms, total_ms },
             );
             try pw.interface.flush();
         }
@@ -2492,7 +2684,7 @@ pub fn main(init: std.process.Init) !void {
     const t_fg1 = std.Io.Clock.now(.awake, io);
 
     var stage_timing = StageTiming{};
-    var lines = try recognizeLines(gpa, io, img, fg_res.fg, fg_res.mask, atlas, &stage_timing);
+    var lines = try recognizeAllScales(gpa, io, img, fg_res.fg, fg_res.mask, atlas, &stage_timing);
     defer {
         for (lines.items) |ln| gpa.free(ln.text);
         lines.deinit(gpa);
@@ -2509,8 +2701,8 @@ pub fn main(init: std.process.Init) !void {
         var pbuf: [512]u8 = undefined;
         var pw = std.Io.File.stderr().writer(io, &pbuf);
         try pw.interface.print(
-            "PROFILE atlas={d:.2}ms pgm={d:.2}ms fg={d:.2}ms cc={d:.2}ms band={d:.2}ms match={d:.2}ms total={d:.2}ms\n",
-            .{ atlas_ms, pgm_ms, fg_ms, stage_timing.cc_ms, stage_timing.band_ms, stage_timing.match_ms, total_ms },
+            "PROFILE atlas={d:.2}ms pgm={d:.2}ms fg={d:.2}ms cc={d:.2}ms band={d:.2}ms match={d:.2}ms coarse={d:.2}ms total={d:.2}ms\n",
+            .{ atlas_ms, pgm_ms, fg_ms, stage_timing.cc_ms, stage_timing.band_ms, stage_timing.match_ms, stage_timing.coarse_ms, total_ms },
         );
         try pw.interface.flush();
     }
@@ -2789,4 +2981,53 @@ test "solid 'í' with runner-up 'f' becomes 'f'; solid '=' inside word with runn
     };
     disambiguatePhrase(&admin_tok, 4.3, 10.0, 18.0);
     try std.testing.expectEqual(@as(u32, 'm'), admin_tok[2].cp);
+}
+
+test "downscaleGray averages blocks and drops the remainder" {
+    const px = [_]u8{ 0, 100, 10, 10, 9, 100, 200, 10, 10, 9 };
+    var out: [2]u8 = undefined;
+    var sums: [5]u16 = undefined;
+    const small = downscaleGray(2, .{ .width = 5, .height = 2, .pixels = &px }, &out, &sums);
+    try std.testing.expectEqual(@as(u32, 2), small.width);
+    try std.testing.expectEqual(@as(u32, 1), small.height);
+    try std.testing.expectEqualSlices(u8, &.{ 100, 10 }, small.pixels);
+}
+
+fn testLine(gpa: std.mem.Allocator, text: []const u8, box: [4]u32, conf: f32, scale: u32) !OcrLine {
+    return .{
+        .x0 = box[0],
+        .y0 = box[1],
+        .x1 = box[2],
+        .y1 = box[3],
+        .mean_conf = conf,
+        .min_conf = conf,
+        .periodic_strokes = false,
+        .scale = scale,
+        .text = try gpa.dupe(u8, text),
+    };
+}
+
+test "mergeCoarseLine replaces broken fragments and keeps confident small lines" {
+    const gpa = std.testing.allocator;
+    var lines: std.ArrayList(OcrLine) = .empty;
+    defer {
+        for (lines.items) |ln| gpa.free(ln.text);
+        lines.deinit(gpa);
+    }
+    try lines.append(gpa, try testLine(gpa, "menu", .{ 0, 0, 40, 14 }, 92, 1));
+    try lines.append(gpa, try testLine(gpa, "H LA", .{ 0, 40, 90, 78 }, 84, 1));
+    try lines.append(gpa, try testLine(gpa, "l Y", .{ 100, 40, 140, 78 }, 80, 1));
+    try lines.append(gpa, try testLine(gpa, "pie", .{ 0, 200, 30, 214 }, 90, 1));
+
+    try mergeCoarseLine(gpa, &lines, try testLine(gpa, "HOLA MUNDO", .{ 0, 38, 200, 78 }, 91, 2));
+    try std.testing.expectEqual(@as(usize, 3), lines.items.len);
+    try std.testing.expectEqualStrings("menu", lines.items[0].text);
+    try std.testing.expectEqualStrings("HOLA MUNDO", lines.items[1].text);
+    try std.testing.expectEqualStrings("pie", lines.items[2].text);
+
+    // Look-alikes never replace a confident native reading, however high they score.
+    try mergeCoarseLine(gpa, &lines, try testLine(gpa, "rnenu", .{ 0, 0, 40, 14 }, 93, 2));
+    try mergeCoarseLine(gpa, &lines, try testLine(gpa, "p1e", .{ 0, 200, 30, 214 }, 99, 2));
+    try std.testing.expectEqualStrings("menu", lines.items[0].text);
+    try std.testing.expectEqualStrings("pie", lines.items[2].text);
 }
