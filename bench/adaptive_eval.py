@@ -100,6 +100,16 @@ async def run(args):
             excluded.add(r["photo"]["id"])
             seen.add(r["decoded"])
             files.add(r["sha256"])
+    for panel in args.exclude:
+        raw_hashes = json.loads((panel / "report.json").read_bytes())["raw"]
+        for key, expected in raw_hashes.items():
+            data = (panel / f"{int(key)}.json").read_bytes()
+            if digest(data) != expected:
+                raise ValueError("changed prior photo")
+            entry = json.loads(data)
+            seen.update(entry["views"])
+            files.add(entry["sha256"])
+            excluded.add(entry["photo"]["id"])
     plan = [p for path in args.plans for p in json.loads(path.read_bytes()).values()]
     ids = {p["id"] for p in plan}
     if not plan or len(ids) != len(plan) or ids.intersection(excluded):
@@ -110,6 +120,7 @@ async def run(args):
         "photos": plan,
         "memory": base,
         "weights": adaptive.SHA256,
+        "policy": adaptive.VERSION,
         "command": sys.argv,
     }
     if meta.exists():
@@ -229,5 +240,6 @@ if __name__ == "__main__":
     for name in ("plans", "history"):
         parser.add_argument("--" + name, type=Path, nargs="+", required=True)
     parser.add_argument("--workers", type=int, choices=range(1, 5), default=3)
+    parser.add_argument("--exclude", type=Path, action="append", default=[])
     parser.add_argument("--previews", action="store_true")
     asyncio.run(run(parser.parse_args()))

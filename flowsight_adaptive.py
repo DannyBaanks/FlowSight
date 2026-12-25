@@ -10,11 +10,21 @@ import numpy as np
 
 from flowsight_attention import region_mean
 from flowsight_coverage import CELLS, CHANNELS, cells
-from flowsight_multiscale import MAX_CROPS, ZOOM, _contours, _map, _rgb
+from flowsight_multiscale import (
+    MAX_CROPS,
+    ZOOM,
+    _contours,
+    _crop,
+    _distinct,
+    _map,
+    _rgb,
+    _seeds,
+    _zoom,
+)
 from flowsight_recurrent import window
 from flowsight_relations import iou
 
-VERSION = "adaptive-1"
+VERSION = "adaptive-2"
 WEIGHTS = Path(__file__).with_suffix(".json")
 SHA256 = "3b6abcec07319626a591ecd49029cb71e360e853dfbbe5a2a4c012d10961ee3e"
 
@@ -133,24 +143,51 @@ def refine(im, regions, spatial, occupancy, extract):
     if not slots:
         return result, trace | {"reason": "protected"}
     broad, local = model()
-    frames = focus(im.size, spatial, broad)
-    if not frames:
+    # Share the six-crop budget. Reserve contour evidence before allocating
+    # the remaining crops to local maxima of the learned center map.
+    seeds = _seeds(im, prior.reshape(CELLS, CELLS))[:3]
+    proposed = focus(im.size, spatial, broad)
+    frames = proposed[: MAX_CROPS - len(seeds)]
+    if not frames and not seeds:
         return result, trace | {"reason": "no_peak"}
-    crops = [im.crop((x, y, x + w, y + h)) for (x, y, w, h), _ in frames]
-    proposals = []
-    for (frame, peak), grid in zip(frames, extract(crops, ZOOM), strict=True):
-        heat = zoom_heat(grid, local)
+    for _, seed in seeds:
         trace["frames"].append(
-            {"box": frame, "peak": round(peak, 6), "local": round(float(heat.max()), 6)}
+            {"box": _crop(im.size, seed), "source": "contour_or_occupancy"}
         )
-        proposals.extend(candidates(im, frame, heat, peak))
-    trace["crops"] = len(frames)
-    for score, box in sorted(proposals, key=lambda r: (-r[0], r[1])):
-        if not slots or score <= 0:
-            break
-        if any(iou(box, old) >= 0.40 for old in result):
-            continue
+    contours = (
+        _distinct(_zoom(im, seeds, occupancy, extract), MAX_CROPS) if seeds else []
+    )
+    proposals = []
+    if frames:
+        crops = [im.crop((x, y, x + w, y + h)) for (x, y, w, h), _ in frames]
+        for (frame, peak), grid in zip(frames, extract(crops, ZOOM), strict=True):
+            heat = zoom_heat(grid, local)
+            trace["frames"].append(
+                {
+                    "box": frame,
+                    "source": "learned",
+                    "peak": round(peak, 6),
+                    "local": round(float(heat.max()), 6),
+                }
+            )
+            proposals.extend(candidates(im, frame, heat, peak))
+    trace["crops"] = len(trace["frames"])
+    trace["sources"] = []
+
+    def insert(box, source):
+        if not slots or any(iou(box, old) >= 0.40 for old in result):
+            return
         index = slots.pop(0)
         result[index] = box
         trace["slots"].append(index + 1)
+        trace["sources"].append(source)
+
+    for score, box in contours:
+        if score < 0.72 or len(trace["slots"]) >= 2:
+            break
+        insert(box, "contour_or_occupancy")
+    for score, box in sorted(proposals, key=lambda r: (-r[0], r[1])):
+        if not slots or score <= 0:
+            break
+        insert(box, "learned")
     return result, trace | {"reason": "refined" if trace["slots"] else "no_match"}
