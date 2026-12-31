@@ -74,6 +74,32 @@ def _contours(smooth, low, variation, tolerance):
             yield box, area, contour
 
 
+def _nested(smooth, low):
+    # _contours keeps outer silhouettes only, so a wall hides its own windows.
+    # List what lies inside another contour if it nearly fills its box.
+    edges = cv2.Canny(smooth, low, 2*low, L2gradient=True)
+    closed = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    found, tree = cv2.findContours(closed, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
+    inside = [c for c, links in zip(found, tree[0]) if links[3] >= 0] if found else []
+    for contour in sorted(inside, key=cv2.contourArea, reverse=True)[:64]:
+        box = cv2.boundingRect(contour)
+        area = cv2.contourArea(contour)
+        if area >= max(24, edges.size*.001) and area >= .6*box[2]*box[3]:
+            yield box, area, contour
+
+
+def _repeated(layers):
+    # Keep boxes that at least two edge thresholds agree on.
+    for layer in layers:
+        for box, area, contour in layer:
+            support = sum(any(iou(box, other) >= .6 for other, _, _ in other_layer)
+                          for other_layer in layers)
+            if support >= min(2, len(layers)):
+                # Give repeatability priority, then prefer large, compact silhouettes.
+                score = area*area/(box[2]*box[3])
+                yield support, score, box, contour
+
+
 def _measure(rgb, original, candidate):
     support, _, (x, y, w, h), contour = candidate
     H, W = rgb.shape[:2]
@@ -108,8 +134,12 @@ def _measure(rgb, original, candidate):
                   tuple(bands), axis)
 
 
-def regions(im, limit=6, *, levels=LEVELS, interiors=True, denoise=True):
-    """One vote per edge threshold. Overlapping boxes compete for a single slot."""
+def regions(im, limit=6, *, levels=LEVELS, interiors=True, denoise=True, nested=False):
+    """One vote per edge threshold. Overlapping boxes compete for a single slot.
+
+    nested=True also lists regions inside other regions. They only take the slots
+    left free, so the first items are the same as without it.
+    """
     if not 1 <= limit <= MAX_REGIONS:
         raise ValueError("expected 1..16 regions")
     w, h = px._size(*im.size)
@@ -130,21 +160,16 @@ def regions(im, limit=6, *, levels=LEVELS, interiors=True, denoise=True):
         variation = cv2.morphologyEx(smooth, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)).max(axis=2)
     layers = [list(_contours(smooth, t, variation, 4+t//18 if denoise else t//25))
               for t in levels]
-    candidates = []
-    for layer in layers:
-        for box, area, contour in layer:
-            support = sum(any(iou(box, other) >= .6 for other, _, _ in other_layer)
-                          for other_layer in layers)
-            if support >= min(2, len(levels)):
-                # Give repeatability priority, then prefer large, compact silhouettes.
-                score = area*area/(box[2]*box[3])
-                candidates.append((support, score, box, contour))
+    passes = [layers]
+    if nested:
+        passes.append([list(_nested(smooth, t)) for t in levels])
     result = []
-    for item in sorted(candidates, key=lambda c: (-c[0], -c[1], c[2])):
-        if all(iou(item[2], previous[2]) < .4 for previous in result):
-            result.append(item)
+    for candidates in passes:
+        for item in sorted(_repeated(candidates), key=lambda c: (-c[0], -c[1], c[2])):
             if len(result) == limit:
                 break
+            if all(iou(item[2], previous[2]) < .4 for previous in result):
+                result.append(item)
     return [_measure(rgb, im.size, item) for item in result]
 
 
@@ -186,7 +211,7 @@ def describe(size, items, budget=2048):
 
 
 def relations(im, budget=2048, limit=6):
-    return describe(im.size, regions(im, limit), budget)
+    return describe(im.size, regions(im, limit, nested=True), budget)
 
 
 def main(argv=None):
