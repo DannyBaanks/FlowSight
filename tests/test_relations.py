@@ -75,6 +75,25 @@ def test_compact_budget():
             rel.regions(im, limit)
 
 
+def test_nested_regions_only_fill_free_slots():
+    # A wall with two windows and a door: the outer silhouette alone hides them.
+    im = Image.new("RGB", (400, 300), "#a9c6dc")
+    draw = ImageDraw.Draw(im)
+    draw.rectangle((40, 50, 359, 279), "#e58f7b")
+    inside = [(70, 90, 80, 70), (250, 90, 80, 70), (170, 170, 60, 100)]
+    for x, y, w, h in inside:
+        draw.rectangle((x, y, x+w-1, y+h-1), "#2b3a55")
+    seen = lambda items: [any(rel.iou(r.box, box) > .8 for r in items) for box in inside]
+    outer = rel.regions(im, 8)
+    assert seen(outer) == [False]*3
+    full = rel.regions(im, 8, nested=True)
+    assert seen(full) == [True]*3
+    assert full[:len(outer)] == outer
+    assert rel.regions(im, len(outer), nested=True) == outer
+    assert rel.regions(Image.new("RGB", (125, 60), "white"), nested=True) == []
+    assert rel.relations(im, 2048, 8) == rel.describe(im.size, full)
+
+
 def test_cli_and_mcp(tmp_path, capsys):
     from flowsight_mcp import flowsight_inspect_lossless as inspect
     path = str(tmp_path/"photo.png")

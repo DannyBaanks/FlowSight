@@ -9,7 +9,7 @@ import flowsight_relations as rel
 
 
 def write_view(im, output, limit=6):
-    items = rel.regions(im, limit)
+    items = rel.regions(im, limit, nested=True)
     report = rel.describe(im.size, items, rel.px.MAX_TEXT)
     thumb = im.preview() if isinstance(im, rel.px.Raster16) else im
     payload = dict(width=im.width, height=im.height, photo=preview(thumb),

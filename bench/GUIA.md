@@ -153,7 +153,7 @@ More omitted.
 
 En ISyCode con el servidor actualizado pide `flowsight_inspect_lossless` con `mode="pixels"`, `query="relations"`, `limit=6` y `max_chars=700`. Usa `query="focus"` para ver el contexto de color. Ambos métodos admiten un mínimo de 512 caracteres por consulta. Para mantener 2048 en total, reserva 700 para las relaciones, 1346 para el mapa y dos saltos de línea.
 
-El detector usa una vista de hasta 480 píxeles por lado y mide la variación de color del píxel central y sus ocho vecinos. Combina bordes conectados con interiores de color parecido cuyo perímetro coincide en parte con esos bordes. El filtro bilateral reduce las variaciones locales de compresión. En el texto, cada región se compara con la región anterior de centro más cercano.
+El detector usa una vista de hasta 480 píxeles por lado y mide la variación de color del píxel central y sus ocho vecinos. Combina bordes conectados con interiores de color parecido cuyo perímetro coincide en parte con esos bordes. El filtro bilateral reduce las variaciones locales de compresión. Si sobran lugares en `limit`, agrega las formas casi rectangulares que están dentro de otra, como una ventana en su muro. Con muchas piezas adentro, sube `limit` hasta 16. En el texto, cada región se compara con la región anterior de centro más cercano.
 
 | Campo | Interpretación |
 |---|---|
